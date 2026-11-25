@@ -3,6 +3,7 @@
 - Every response to Open Notificaties gets its own details (message, cases and reasons), also when het OMC answers several notifications at the same time
 - The live trace-log on `/status/flow` names every step by its card, so by its API: KlantAPI, ZaakAPI, ObjectenAPI, ProductenAPI and so on instead of `openklant`, `openzaak`, `objecten` and `openproduct`. A Berichtenbox send Notify NL does not accept now says that NotificatieAPI delivers it again
 - Names `Test` instead of `Staging` as the example `ASPNETCORE_ENVIRONMENT` for a test environment that uses `BRP_GEBRUIK_TESTADRES`, in the error message het OMC refuses to start with, the code remarks and the docs: the `notifynl-omc-nodep` Helm chart only allows `Development`, `Test` and `Production`. Wording only; any value other than `Production` already worked
+- **The klantcontact texts are fixed in het OMC** (#270). The `VARIABLES_UXMESSAGES_*` settings are no longer read: leftover ones are ignored and can be removed, and the four letter ones no longer have to be set. Every channel gets a fixed Dutch subject and body for a delivered and a failed notification, also the Berichtenbox, which got an empty one until now. A failed letter now gets the letter subject as its onderwerp instead of the body text, and the letter klantcontact gets a body. Texts an installation had set itself are no longer used
 
 ## 2.4.1
 

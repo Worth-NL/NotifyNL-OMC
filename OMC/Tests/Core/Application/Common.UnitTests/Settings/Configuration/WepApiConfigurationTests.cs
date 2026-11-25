@@ -52,8 +52,6 @@ namespace Common.Tests.Unit.Settings.Configuration
                 Assert.That(s_testConfiguration.AppSettings.Variables.EmailGenericDescription(), Does.StartWith(ConfigurationHandler.EnvPrefix));
                 Assert.That(s_testConfiguration.AppSettings.Variables.PhoneGenericDescription(), Does.StartWith(ConfigurationHandler.EnvPrefix));
                 Assert.That(s_testConfiguration.AppSettings.Variables.OpenKlant.CodeObjectType(), Does.StartWith(ConfigurationHandler.EnvPrefix));
-                Assert.That(s_testConfiguration.AppSettings.Variables.UxMessages.SMS_Success_Subject(), Does.StartWith(ConfigurationHandler.EnvPrefix));
-                Assert.That(s_testConfiguration.AppSettings.Variables.UxMessages.Email_Failure_Body(), Does.StartWith(ConfigurationHandler.EnvPrefix));
             });
         }
 
@@ -70,8 +68,6 @@ namespace Common.Tests.Unit.Settings.Configuration
                 Assert.That(s_testConfiguration.AppSettings.Variables.EmailGenericDescription(), Does.Not.StartWith(ConfigurationHandler.EnvPrefix));
                 Assert.That(s_testConfiguration.AppSettings.Variables.PhoneGenericDescription(), Does.Not.StartWith(ConfigurationHandler.EnvPrefix));
                 Assert.That(s_testConfiguration.AppSettings.Variables.OpenKlant.CodeObjectType(), Does.Not.StartWith(ConfigurationHandler.EnvPrefix));
-                Assert.That(s_testConfiguration.AppSettings.Variables.UxMessages.SMS_Success_Subject(), Does.Not.StartWith(ConfigurationHandler.EnvPrefix));
-                Assert.That(s_testConfiguration.AppSettings.Variables.UxMessages.Email_Failure_Body(), Does.Not.StartWith(ConfigurationHandler.EnvPrefix));
             });
         }
         #endregion

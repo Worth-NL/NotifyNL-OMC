@@ -1,5 +1,6 @@
 ﻿// © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Settings.Configuration;
 using Common.Tests.Utilities._TestHelpers;
@@ -51,10 +52,6 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
                 .Setup(mock => mock.GetNotificationDataAsync(It.IsAny<NotifyData>(), It.IsAny<Guid>()))
                 .ReturnsAsync(NotificationData.Failure("not needed for this test"));
 
-            // NOTE: "UxMessages" (used by DetermineUserMessageSubject/Body for the generic UX fallback
-            // text) is only ever configured via appsettings.json, never via environment variables - so
-            // this needs a preset with a real (valid) appsettings.json, unlike MessageBoxScenarioImplementation's
-            // tests which only touch ZGW/Notify/BRP settings and work fine with ValidEnvironment_v2.
             OmcConfiguration configuration = ConfigurationHandler.GetOmcConfigurationWith(
                 ConfigurationHandler.TestLoaderTypesSetup.BothValid_v2);
 
@@ -179,15 +176,68 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
 
         }
 
+        #region UX messages
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Email, UxMessages.Email.SuccessSubject, UxMessages.Email.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Email, UxMessages.Email.FailureSubject, UxMessages.Email.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Sms, UxMessages.Sms.SuccessSubject, UxMessages.Sms.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Sms, UxMessages.Sms.FailureSubject, UxMessages.Sms.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Letter, UxMessages.Letter.SuccessSubject, UxMessages.Letter.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Letter, UxMessages.Letter.FailureSubject, UxMessages.Letter.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Mobb, UxMessages.Mobb.SuccessSubject, UxMessages.Mobb.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Mobb, UxMessages.Mobb.FailureSubject, UxMessages.Mobb.FailureBody)]
+        public void DetermineUserMessage_NoSubjectOrBodyFromNotify_UsesTheFixedTextsOfTheChannel(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string expectedSubject, string expectedBody)
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(feedbackType, notificationMethod, string.Empty);
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(feedbackType, notificationMethod, string.Empty);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo(expectedSubject).And.Not.Empty);
+                Assert.That(body, Is.EqualTo(expectedBody).And.Not.Empty);
+            });
+        }
+
+        [TestCase(NotifyMethods.Email)]
+        [TestCase(NotifyMethods.Sms)]
+        [TestCase(NotifyMethods.Letter)]
+        [TestCase(NotifyMethods.Mobb)]
+        public void DetermineUserMessage_Success_KeepsTheSubjectAndBodyFromNotify(NotifyMethods notificationMethod)
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Success, notificationMethod, "Onderwerp");
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(FeedbackTypes.Success, notificationMethod, "Inhoud");
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo("Onderwerp"));
+                Assert.That(body, Is.EqualTo("Inhoud"));
+            });
+        }
+
+        [Test]
+        public void DetermineUserMessage_FailedLetter_UsesTheLetterSubjectAsSubject()
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Failure, NotifyMethods.Letter, "Onderwerp");
+
+            // Assert
+            Assert.That(subject, Is.EqualTo(UxMessages.Letter.FailureSubject));
+        }
+        #endregion
+
         private string[]? _reportedMessages;
 
-        // NOTE: Letter callbacks cannot get as far as registering here: the test configuration has no letter
-        //       UxMessages. A failed letter has no channel left, so its fallback reports Failure ("false") - see
+        // NOTE: A failed letter has no channel left, so its fallback reports Failure ("false") - see
         //       MessageBoxScenarioImplementationTests.
         [TestCase(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, "true")]   // e-mail or letter handed to Notify NL
         [TestCase(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, "true")]  // the letter handed to Notify NL
         [TestCase(NotificationTypes.Mobb, DeliveryStatuses.Delivered, "false")]
         [TestCase(NotificationTypes.Email, DeliveryStatuses.Delivered, "false")]
+        [TestCase(NotificationTypes.Letter, DeliveryStatuses.Delivered, "false")]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_PassesVerdereActieOndernomen_ByWhetherTheNextChannelWasSent(
             NotificationTypes callbackType, DeliveryStatuses status, string expectedFurtherActionTaken)
         {

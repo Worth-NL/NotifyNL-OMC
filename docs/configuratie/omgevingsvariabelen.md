@@ -54,25 +54,6 @@ Constanten die worden ingevuld in de `onderwerpobject`/`bijlage`-koppeling van e
 | `VARIABLES_OPENKLANT_CODEOBJECTTYPE_PARTIJ` | Nee | `codeObjecttype` gebruikt bij het aanmaken van een ontbrekende partij (burger) in OpenKlant voor de Print/MOBB-flows (standaard: `natuurlijk_persoon`) |
 | `VARIABLES_OPENKLANT_CODEREGISTER_PARTIJ` | Nee | `codeRegister` gebruikt bij het aanmaken van een ontbrekende partij in OpenKlant (standaard: `brp`) |
 
-### AppSettings — Variabelen — UxMessages
-
-Burgergerichte fallback-tekst per kanaal en uitkomst, gebruikt wanneer de daadwerkelijke template-subject/body niet bij NotifyNL kon worden opgehaald.
-
-| Variabele | Vereist | Beschrijving |
-|---|---|---|
-| `VARIABLES_UXMESSAGES_SMS_SUCCESS_SUBJECT` | Nee | Fallback-onderwerp bij een geslaagde sms (standaardwaarde aanwezig in `appsettings.json`) |
-| `VARIABLES_UXMESSAGES_SMS_SUCCESS_BODY` | Nee | Fallback-inhoud bij een geslaagde sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_SMS_FAILURE_SUBJECT` | Nee | Fallback-onderwerp bij een mislukte sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_SMS_FAILURE_BODY` | Nee | Fallback-inhoud bij een mislukte sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_SUCCESS_SUBJECT` | Nee | Fallback-onderwerp bij een geslaagde e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_SUCCESS_BODY` | Nee | Fallback-inhoud bij een geslaagde e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_SUBJECT` | Nee | Fallback-onderwerp bij een mislukte e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_BODY` | Nee | Fallback-inhoud bij een mislukte e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_LETTER_SUCCESS_SUBJECT` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-onderwerp bij een geslaagde brief — **geen standaardwaarde in `appsettings.json`**, ontbreken veroorzaakt een fout bij eerste gebruik |
-| `VARIABLES_UXMESSAGES_LETTER_SUCCESS_BODY` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-inhoud bij een geslaagde brief — geen standaardwaarde aanwezig |
-| `VARIABLES_UXMESSAGES_LETTER_FAILURE_SUBJECT` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-onderwerp bij een mislukte brief — geen standaardwaarde aanwezig |
-| `VARIABLES_UXMESSAGES_LETTER_FAILURE_BODY` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-inhoud bij een mislukte brief — geen standaardwaarde aanwezig |
-
 ---
 
 ## OMC — Authenticatie

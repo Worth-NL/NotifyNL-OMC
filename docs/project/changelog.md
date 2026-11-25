@@ -7,6 +7,7 @@
 - Elk antwoord aan Open Notificaties krijgt eigen details (melding, cases en redenen), ook als het OMC meerdere notificaties tegelijk beantwoordt
 - De live trace-log op `/status/flow` noemt elke stap bij de naam van zijn kaart, dus bij zijn API: KlantAPI, ZaakAPI, ObjectenAPI, ProductenAPI enzovoort in plaats van `openklant`, `openzaak`, `objecten` en `openproduct`. Een Berichtenbox-verzending die NotifyNL niet aanneemt, meldt nu dat de NotificatieAPI hem opnieuw aflevert
 - Noemt `Test` in plaats van `Staging` als voorbeeld van `ASPNETCORE_ENVIRONMENT` voor een testomgeving met `BRP_GEBRUIK_TESTADRES`; de Helm-chart staat alleen `Development`, `Test` en `Production` toe
+- **De teksten van het klantcontact staan vast in het OMC** (#270). De `VARIABLES_UXMESSAGES_*`-instellingen worden niet meer gelezen: achtergebleven variabelen worden genegeerd en mogen weg, en de vier voor brieven hoeven niet meer ingesteld te worden. Elk kanaal krijgt een vast Nederlands onderwerp en een vaste inhoud bij een afgeleverde en een mislukte notificatie, ook de Berichtenbox, die tot nu toe een lege kreeg. Een mislukte brief krijgt nu het brief-onderwerp als onderwerp in plaats van de inhoudstekst, en het klantcontact van een brief krijgt een inhoud. Teksten die een installatie zelf had ingesteld, worden niet meer gebruikt
 
 ## v2.4.1
 

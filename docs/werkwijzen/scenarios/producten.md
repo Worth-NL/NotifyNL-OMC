@@ -127,12 +127,12 @@ Er wordt één klantcontact per eigenaar geregistreerd, elk met een eigen `betro
 
 | Uitkomst | Wanneer geregistreerd | Inhoud |
 |---|---|---|
-| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de `VARIABLES_UXMESSAGES_EMAIL_FAILURE_*`-teksten, gevolgd door de regel `Reden: Er is geen e-mailadres bekend om deze notificatie naar te versturen.` |
+| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de vaste teksten voor een mislukte e-mail, gevolgd door de regel `Reden: Er is geen e-mailadres bekend om deze notificatie naar te versturen.` |
 | NotifyNL weigerde de verzending of gaf een fout | Direct | Mislukt contactmoment, idem, met de foutmelding van NotifyNL (of van de uitzondering) als `Reden:` |
-| Verzending geaccepteerd, maar niet afgeleverd (permanente, tijdelijke of technische fout) | Later, vanuit de afleverstatus-callback | Mislukt contactmoment met de `VARIABLES_UXMESSAGES_EMAIL_FAILURE_*`-teksten en de `Reden:` die bij de bezorgstatus hoort |
+| Verzending geaccepteerd, maar niet afgeleverd (permanente, tijdelijke of technische fout) | Later, vanuit de afleverstatus-callback | Mislukt contactmoment met de vaste teksten voor een mislukte e-mail en de `Reden:` die bij de bezorgstatus hoort |
 | Verzending geaccepteerd en afgeleverd | Later, vanuit de afleverstatus-callback | Onderwerp en inhoud worden met het notificatie-ID teruggehaald bij NotifyNL, zodat wordt vastgelegd wat de eigenaar daadwerkelijk ontvangen heeft |
 
-De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen callback en is er niets om terug te halen — vandaar de terugval op de geconfigureerde UxMessages-teksten.
+De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen callback en is er niets om terug te halen — vandaar de terugval op de vaste teksten.
 
 ---
 
@@ -231,7 +231,5 @@ Elke eigenaar krijgt zijn eigen set waarden; er wordt geen personalisatie tussen
 | `NOTIFY_TEMPLATEID_EMAIL_PRODUCTCREATED` | Template-UUID voor de e-mail aan de eigenaar |
 | `VARIABLES_OPENKLANT_CODEOBJECTTYPE_PRODUCT` | `codeObjecttype` van het `onderwerpobject` op het klantcontact (standaard: `product`) |
 | `VARIABLES_OPENKLANT_CODEREGISTER_PRODUCT` | `codeRegister` van het `onderwerpobject` (standaard: `open-product`) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_SUBJECT` | Terugvalonderwerp bij een mislukt contactmoment |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_BODY` | Terugvalinhoud bij een mislukt contactmoment |
 
 Zie [Omgevingsvariabelen](../../configuratie/omgevingsvariabelen.md) voor de volledige lijst.

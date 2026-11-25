@@ -1,5 +1,6 @@
 ﻿// © 2024, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Models.Responses;
 using Common.Settings.Configuration;
@@ -172,9 +173,9 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 callback.Recipient,
                 messages: [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageBody(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Body : string.Empty),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty
@@ -211,9 +212,9 @@ namespace EventsHandler.Services.Responding.v2
                     // e-mail and SMS paths resolve it.
                     reference.Subject.IsNotNullOrEmpty()
                         ? reference.Subject
-                        : DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                        : DetermineUserMessageSubject(feedbackType, notificationMethod,
                             notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageBody(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Body : string.Empty),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty
@@ -346,10 +347,10 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 messages:
                 [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
                     AppendFailureReason(
-                        DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                        DetermineUserMessageBody(feedbackType, notificationMethod,
                             notificationData.IsSuccess ? notificationData.Body : string.Empty),
                         feedbackType, callback.Status),
                     feedbackType == FeedbackTypes.Success ? True : False,
@@ -437,9 +438,9 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 callback.Recipient,
                 messages: [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageBody(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Body : string.Empty),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty,
@@ -513,8 +514,8 @@ namespace EventsHandler.Services.Responding.v2
             }
         }
 
-        private static string DetermineUserMessageSubject(
-            OmcConfiguration configuration, FeedbackTypes feedbackType, NotifyMethods notificationMethod, string subject)
+        internal static string DetermineUserMessageSubject(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string subject)
         {
             return feedbackType switch
             {
@@ -522,9 +523,10 @@ namespace EventsHandler.Services.Responding.v2
                     subject == string.Empty
                         ? notificationMethod switch
                         {
-                            NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Success_Subject(),
-                            NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Success_Subject(),
-                            NotifyMethods.Letter => configuration.AppSettings.Variables.UxMessages.Letter_Success_Body(),
+                            NotifyMethods.Email => UxMessages.Email.SuccessSubject,
+                            NotifyMethods.Sms => UxMessages.Sms.SuccessSubject,
+                            NotifyMethods.Letter => UxMessages.Letter.SuccessSubject,
+                            NotifyMethods.Mobb => UxMessages.Mobb.SuccessSubject,
                             _ => string.Empty
                         }
                         : subject  // Use the subject from the original notification if available
@@ -533,9 +535,10 @@ namespace EventsHandler.Services.Responding.v2
                 FeedbackTypes.Failure =>
                     notificationMethod switch
                     {
-                        NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Failure_Subject(),
-                        NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Failure_Subject(),
-                        NotifyMethods.Letter => configuration.AppSettings.Variables.UxMessages.Letter_Failure_Body(),
+                        NotifyMethods.Email => UxMessages.Email.FailureSubject,
+                        NotifyMethods.Sms => UxMessages.Sms.FailureSubject,
+                        NotifyMethods.Letter => UxMessages.Letter.FailureSubject,
+                        NotifyMethods.Mobb => UxMessages.Mobb.FailureSubject,
                         _ => string.Empty
                     },
 
@@ -543,8 +546,8 @@ namespace EventsHandler.Services.Responding.v2
             };
         }
 
-        private static string DetermineUserMessageBody(
-            OmcConfiguration configuration, FeedbackTypes feedbackType, NotifyMethods notificationMethod, string body)
+        internal static string DetermineUserMessageBody(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string body)
         {
             return feedbackType switch
             {
@@ -552,8 +555,10 @@ namespace EventsHandler.Services.Responding.v2
                     body == string.Empty
                         ? notificationMethod switch
                         {
-                            NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Success_Body(),
-                            NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Success_Body(),
+                            NotifyMethods.Email => UxMessages.Email.SuccessBody,
+                            NotifyMethods.Sms => UxMessages.Sms.SuccessBody,
+                            NotifyMethods.Letter => UxMessages.Letter.SuccessBody,
+                            NotifyMethods.Mobb => UxMessages.Mobb.SuccessBody,
                             _ => string.Empty
                         }
                         : body  // Use the body from the original notification if available
@@ -561,8 +566,10 @@ namespace EventsHandler.Services.Responding.v2
                 FeedbackTypes.Failure =>
                     notificationMethod switch
                     {
-                        NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Failure_Body(),
-                        NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Failure_Body(),
+                        NotifyMethods.Email => UxMessages.Email.FailureBody,
+                        NotifyMethods.Sms => UxMessages.Sms.FailureBody,
+                        NotifyMethods.Letter => UxMessages.Letter.FailureBody,
+                        NotifyMethods.Mobb => UxMessages.Mobb.FailureBody,
                         _ => string.Empty
                     },
 

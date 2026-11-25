@@ -1,5 +1,6 @@
 ﻿// © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Settings.Configuration;
 using Microsoft.Extensions.Logging;
@@ -291,8 +292,8 @@ namespace WebQueries.Producten
                     NotifyMethods.Email,
                     messages:
                     [
-                        this._configuration.AppSettings.Variables.UxMessages.Email_Failure_Subject(),
-                        AppendReason(this._configuration.AppSettings.Variables.UxMessages.Email_Failure_Body(), reason),
+                        UxMessages.Email.FailureSubject,
+                        AppendReason(UxMessages.Email.FailureBody, reason),
                         "false",
                         DateTime.Now.ToString("O")
                     ]);
