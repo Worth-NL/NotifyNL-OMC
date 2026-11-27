@@ -27,6 +27,9 @@ namespace WebQueries.Tests.Unit.DataQuerying.Strategies.Base
             networkService
                 .Setup(mock => mock.PostAsync(It.IsAny<HttpClientTypes>(), It.IsAny<Uri>(), It.IsAny<string>()))
                 .ReturnsAsync(getResponse);
+            networkService
+                .Setup(mock => mock.GetBinaryAsBase64Async(It.IsAny<HttpClientTypes>(), It.IsAny<Uri>()))
+                .ReturnsAsync(getResponse);
 
             return new QueryBase(new Mock<ISerializationService>(MockBehavior.Strict).Object, networkService.Object);
         }
@@ -75,6 +78,23 @@ namespace WebQueries.Tests.Unit.DataQuerying.Strategies.Base
                 queryBase.ProcessPostAsync<PartyResults>(HttpClientTypes.OpenKlant_v2, s_uri, "{}", "fallback"));
 
             Assert.That(exception!.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        }
+
+        [TestCase(HttpStatusCode.NotFound)]
+        [TestCase(HttpStatusCode.BadGateway)]
+        public void ProcessGetBinaryAsBase64Async_FailedResponse_CarriesTheStatusCodeOnTheException(HttpStatusCode statusCode)
+        {
+            // NOTE: A Berichtenbox attachment that is not there is sent without; one that could not be fetched is
+            //       retried (#271). The download is told apart by this status code, just like the metadata.
+
+            // Arrange
+            IQueryBase queryBase = GetQueryBase(HttpRequestResponse.Failure("{}", statusCode));
+
+            // Act & Assert
+            HttpRequestException? exception = Assert.ThrowsAsync<HttpRequestException>(() =>
+                queryBase.ProcessGetBinaryAsBase64Async(HttpClientTypes.OpenZaak_v1, s_uri, "fallback"));
+
+            Assert.That(exception!.StatusCode, Is.EqualTo(statusCode));
         }
 
         [Test]

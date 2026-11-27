@@ -64,7 +64,9 @@ namespace WebQueries.DataQuerying.Strategies.Base
 
             return response.IsSuccess
                 ? response.JsonResponse
-                : throw new HttpRequestException(GetMessage(response.JsonResponse, uri, fallbackErrorMessage));
+                // NOTE: The status is carried on the exception for the same reason as in GetApiResult().
+                : throw new HttpRequestException(
+                    GetMessage(response.JsonResponse, uri, fallbackErrorMessage), null, response.StatusCode);
         }
         #endregion
 

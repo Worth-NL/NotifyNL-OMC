@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Common.Extensions;
 using Common.Settings.Configuration;
@@ -830,7 +831,16 @@ namespace WebQueries.MOBB
             }
 
             TraceContext.Emit("documenten", "start", $"Attempting to retrieve {attachments.Length} attachment(s)");
-            List<SingularInformationObject> documents = await FetchAttachmentsAsync(queryContext, attachments);
+            List<SingularInformationObject> documents;
+            try
+            {
+                documents = await FetchAttachmentsAsync(queryContext, attachments);
+            }
+            catch (Exception exception)
+            {
+                TraceContext.Emit("documenten", "fail", exception.Message);
+                throw;
+            }
             TraceContext.Emit("documenten", "ok", $"{documents.Count} attachment(s) retrieved");
 
             return documents;
@@ -872,10 +882,14 @@ namespace WebQueries.MOBB
 
                     documents.Add(document);
                 }
-                catch (Exception exception)
+                // NOTE: Only a document that is not there is skipped: delivering the CloudEvent again would not
+                //       bring it back. Any other failure (the Documenten API unreachable, a 5xx, a timeout) is
+                //       left to fail the notification, so Open Notificaties delivers the CloudEvent again rather
+                //       than the Bericht going out for good without its attachment (#271).
+                catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
                 {
-                    _logger.LogWarning(exception,
-                        "Skipping attachment {DocumentUuid}: failed to fetch or resolve its content.", documentUuid);
+                    _logger.LogError(exception,
+                        "Attachment {DocumentUuid} does not exist in the Documenten API; sending the Bericht without it.", documentUuid);
                 }
             }
 

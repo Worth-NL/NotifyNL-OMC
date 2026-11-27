@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Notify.Models;
 using NUnit.Framework;
+using System.Net;
 using System.Text.Json;
 using WebQueries.BRP;
 using WebQueries.DataQuerying.Adapter.Interfaces;
@@ -595,7 +596,11 @@ namespace WebQueries.Tests.Unit.MOBB
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentAsync(documentUuid))
-                .ReturnsAsync(new SingularInformationObject { Content = "base64content", Filename = "file.pdf" });
+                .ReturnsAsync(new SingularInformationObject { Content = "https://openzaak.test/download", Filename = "file.pdf" });
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentContentAsync(new Uri("https://openzaak.test/download")))
+                .ReturnsAsync("base64content");
 
             this._mockedNotifyClient
                 .Setup(mock => mock.SendMessageBoxNotificationAsync(
@@ -606,7 +611,15 @@ namespace WebQueries.Tests.Unit.MOBB
             HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
 
             // Assert
-            Assert.That(result.IsSuccess, Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True);
+
+                this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
+                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.Is<IEnumerable<Attachment>>(attachments => attachments.Single().file == "base64content"),
+                    It.IsAny<string>()), Times.Once);
+            });
         }
 
         [Test]
@@ -656,12 +669,36 @@ namespace WebQueries.Tests.Unit.MOBB
             });
         }
 
-        [Test]
-        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentContentFetchFails_SkipsThatAttachment_StillSucceeds()
+        [TestCase(HttpStatusCode.BadGateway)]
+        [TestCase(null)]  // No response at all, e.g. a timeout
+        public void ProcessCloudEventAsync_MobbEligible_AttachmentMetadataCouldNotBeFetched_Throws_WithoutSending(HttpStatusCode? statusCode)
         {
-            // Arrange - a failure resolving the real content (e.g. Documenten API unreachable) must not
-            // break the whole send; the attachment is just dropped, matching the existing per-attachment
-            // failure handling for a bad UUID/URN.
+            // NOTE: The Documenten API being unreachable must fail the notification, so Open Notificaties delivers the
+            //       CloudEvent again - not send the Bericht for good without its attachment (#271).
+
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ThrowsAsync(new HttpRequestException("Documenten API unreachable", null, statusCode));
+
+            // Act & Assert
+            Assert.ThrowsAsync<HttpRequestException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
+
+            this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Test]
+        public void ProcessCloudEventAsync_MobbEligible_AttachmentContentCouldNotBeDownloaded_Throws_WithoutSending()
+        {
+            // NOTE: Same as for the metadata: the download failing is a reason to retry, not to send without (#271).
+
+            // Arrange
             Guid documentUuid = Guid.NewGuid();
             SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
             SetUpPartyData(BuildPartyData());
@@ -672,7 +709,29 @@ namespace WebQueries.Tests.Unit.MOBB
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentContentAsync(It.IsAny<Uri>()))
-                .ThrowsAsync(new HttpRequestException("Documenten API unreachable"));
+                .ThrowsAsync(new HttpRequestException("Documenten API unreachable", null, HttpStatusCode.BadGateway));
+
+            // Act & Assert
+            Assert.ThrowsAsync<HttpRequestException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
+
+            this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentDoesNotExist_SendsWithoutIt_ReturnsSuccess()
+        {
+            // NOTE: A document that is not there will not be there on a retry either, so the Bericht still goes out.
+
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
 
             this._mockedNotifyClient
                 .Setup(mock => mock.SendMessageBoxNotificationAsync(
@@ -684,7 +743,14 @@ namespace WebQueries.Tests.Unit.MOBB
             HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
 
             // Assert
-            Assert.That(result.IsSuccess, Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True);
+
+                this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
+                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()), Times.Once);
+            });
         }
 
         [Test]
@@ -700,7 +766,11 @@ namespace WebQueries.Tests.Unit.MOBB
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentAsync(documentUuid))
-                .ReturnsAsync(new SingularInformationObject { Content = "base64content", Filename = "file.pdf" });
+                .ReturnsAsync(new SingularInformationObject { Content = "https://openzaak.test/download", Filename = "file.pdf" });
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentContentAsync(new Uri("https://openzaak.test/download")))
+                .ReturnsAsync("base64content");
 
             this._mockedNotifyClient
                 .Setup(mock => mock.SendMessageBoxNotificationAsync(
