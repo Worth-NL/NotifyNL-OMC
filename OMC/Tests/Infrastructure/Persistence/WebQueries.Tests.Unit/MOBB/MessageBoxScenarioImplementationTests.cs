@@ -15,6 +15,7 @@ using WebQueries.DataQuerying.Proxy.Interfaces;
 using WebQueries.DataSending.Clients.Factories.Interfaces;
 using WebQueries.DataSending.Clients.Interfaces;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.MOBB.Models;
@@ -670,6 +671,9 @@ namespace WebQueries.Tests.Unit.MOBB
         }
 
         [TestCase(HttpStatusCode.BadGateway)]
+        [TestCase(HttpStatusCode.InternalServerError)]
+        [TestCase(HttpStatusCode.RequestTimeout)]
+        [TestCase(HttpStatusCode.TooManyRequests)]
         [TestCase(null)]  // No response at all, e.g. a timeout
         public void ProcessCloudEventAsync_MobbEligible_AttachmentMetadataCouldNotBeFetched_Throws_WithoutSending(HttpStatusCode? statusCode)
         {
@@ -686,7 +690,10 @@ namespace WebQueries.Tests.Unit.MOBB
                 .ThrowsAsync(new HttpRequestException("Documenten API unreachable", null, statusCode));
 
             // Act & Assert
-            Assert.ThrowsAsync<HttpRequestException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
+            AttachmentUnavailableException? exception = Assert.ThrowsAsync<AttachmentUnavailableException>(() =>
+                this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
+
+            Assert.That(exception!.DocumentUuid, Is.EqualTo(documentUuid));
 
             this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -712,17 +719,22 @@ namespace WebQueries.Tests.Unit.MOBB
                 .ThrowsAsync(new HttpRequestException("Documenten API unreachable", null, HttpStatusCode.BadGateway));
 
             // Act & Assert
-            Assert.ThrowsAsync<HttpRequestException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
+            Assert.ThrowsAsync<AttachmentUnavailableException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
 
             this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
         }
 
-        [Test]
-        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentDoesNotExist_SendsWithoutIt_ReturnsSuccess()
+        [TestCase(HttpStatusCode.NotFound)]
+        [TestCase(HttpStatusCode.Gone)]
+        [TestCase(HttpStatusCode.Forbidden)]     // e.g. the document's confidentiality level
+        [TestCase(HttpStatusCode.Unauthorized)]
+        [TestCase(HttpStatusCode.BadRequest)]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentPermanentlyUnavailable_SendsWithoutIt_ReturnsSuccess(
+            HttpStatusCode statusCode)
         {
-            // NOTE: A document that is not there will not be there on a retry either, so the Bericht still goes out.
+            // NOTE: Trying again will not change a 4xx, so the Bericht still goes out, without that attachment.
 
             // Arrange
             Guid documentUuid = Guid.NewGuid();
@@ -731,7 +743,7 @@ namespace WebQueries.Tests.Unit.MOBB
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentAsync(documentUuid))
-                .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
+                .ThrowsAsync(new HttpRequestException("Not usable", null, statusCode));
 
             this._mockedNotifyClient
                 .Setup(mock => mock.SendMessageBoxNotificationAsync(
@@ -751,6 +763,33 @@ namespace WebQueries.Tests.Unit.MOBB
                     TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()), Times.Once);
             });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentDownloadLinkIsNotAUrl_SendsWithoutIt_ReturnsSuccess()
+        {
+            // NOTE: A broken download link stays broken on a retry, so it is skipped like a 4xx.
+
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ReturnsAsync(new SingularInformationObject { Content = "not a url", Filename = "file.pdf" });
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.SendMessageBoxNotificationAsync(
+                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()))
+                .ReturnsAsync(NotifySendResponse.Success());
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True);
         }
 
         [Test]

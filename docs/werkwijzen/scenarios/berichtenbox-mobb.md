@@ -175,7 +175,17 @@ Net als bij de overige scenario's wordt een contactmoment alleen geregistreerd b
 Bijlagen (`bijlagen` op het Bericht) worden op volgorde doorlopen totdat er 2 bruikbare zijn gevonden (er is geen prioriteits-/volgordeveld, dus de volgorde van de bron wordt vertrouwd). Open VTB 0.2.0 kent geen `isBerichtTypeBijlage` meer, dus elke bijlage telt mee. Een bijlage wordt alleen overgeslagen (zonder een slot te kosten) als:
 
 - het informatieobject-URN ontbreekt of geen geldig UUID bevat, of
-- het ophalen van de documentmetadata of -inhoud bij de Documenten API mislukt (gelogd, niet fataal voor de rest van het bericht).
+- (alleen voor de Berichtenbox) het ophalen van de documentmetadata of -inhoud mislukt op een manier die bij een nieuwe poging niet verandert: elke 4xx behalve 408 en 429 (bijvoorbeeld 404 als het document niet bestaat, of 403 door het vertrouwelijkheidsniveau), een downloadlink die geen URL is of een respons die niet te lezen is. Dit wordt als fout gelogd; het bericht gaat zonder die bijlage verder.
+
+Elke andere fout bij het ophalen (de Documenten API onbereikbaar, een 5xx, een 408, een 429 of een time-out) laat de notificatie mislukken, zodat Open Notificaties de CloudEvent opnieuw aflevert. Het bericht gaat dus niet voorgoed zonder bijlage weg door een storing die voorbijgaat (#271).
+
+**Een brief gaat nooit zonder bijlagen weg** (#271). Kan een bijlage van een brief niet worden opgehaald, dan:
+
+- bij een fout die voorbijgaat, rechtstreeks na de CloudEvent: mislukt de notificatie en levert Open Notificaties de CloudEvent opnieuw af;
+- bij een fout die bij een nieuwe poging niet verandert, rechtstreeks na de CloudEvent: wordt geen brief verstuurd, maar een mislukt klantcontact geregistreerd (kanaal brief) dat het document noemt en `verdereActieOndernomen` op `false` heeft;
+- na een mislukte bezorging (de callback van NotifyNL meldt dat de Berichtenbox of de e-mail niet is aangekomen), bij elke fout: wordt geen brief verstuurd, omdat niets die callback-fallback opnieuw aflevert. Het klantcontact van de mislukte bezorging noemt dan het document en heeft `verdereActieOndernomen` op `false`.
+
+Zo kan een medewerker het in alle gevallen handmatig oppakken.
 
 De daadwerkelijke bestandsinhoud wordt in een tweede aparte aanroep opgehaald — de metadata-respons van de Documenten API levert voor `inhoud` een downloadlink, niet de bytes zelf.
 

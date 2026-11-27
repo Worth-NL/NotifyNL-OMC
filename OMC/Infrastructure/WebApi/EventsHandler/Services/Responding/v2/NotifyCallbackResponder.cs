@@ -12,6 +12,7 @@ using WebQueries.DataSending.Clients.Factories;
 using WebQueries.DataSending.Interfaces;
 using WebQueries.DataSending.Models.DTOs;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.Print.Interfaces;
 using WebQueries.Print.Models;
@@ -411,7 +412,8 @@ namespace EventsHandler.Services.Responding.v2
         ///     The fallback runs before the contactmoment is registered, so the contactmoment can say whether OMC
         ///     really took further action ("verdereActieOndernomen"): only when the next channel was handed to
         ///     "Notify NL". A fallback that fails on the spot - no BRP address, a refused letter, a recipient that
-        ///     does not resolve again - leaves "false", the record that calls for manual follow-up.
+        ///     does not resolve again - leaves "false", the record that calls for manual follow-up. When the letter
+        ///     was not sent because an attachment could not be fetched, the body also names that document (#271).
         ///   </para>
         ///   <para>
         ///     The HTTP response still reflects whether the registration itself succeeded. When it failed,
@@ -430,8 +432,9 @@ namespace EventsHandler.Services.Responding.v2
 
             NotificationData notificationData = await GetObjectScenarioNotificationDataAsync(notificationMethod, callback.Id);
 
-            bool furtherActionTaken = feedbackType == FeedbackTypes.Failure &&
-                                      await ContinueMessageBoxFallbackAsync(reference, notificationMethod);
+            (bool furtherActionTaken, string? followUpNote) = feedbackType == FeedbackTypes.Failure
+                ? await ContinueMessageBoxFallbackAsync(reference, notificationMethod)
+                : (false, null);
 
             return await _telemetry.ReportMessageBoxCompletionAsync(
                 reference,
@@ -440,8 +443,10 @@ namespace EventsHandler.Services.Responding.v2
                 messages: [
                     DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(feedbackType, notificationMethod,
-                        notificationData.IsSuccess ? notificationData.Body : string.Empty),
+                    AppendFollowUpNote(
+                        DetermineUserMessageBody(feedbackType, notificationMethod,
+                            notificationData.IsSuccess ? notificationData.Body : string.Empty),
+                        followUpNote),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty,
                     furtherActionTaken ? True : False
@@ -454,10 +459,15 @@ namespace EventsHandler.Services.Responding.v2
         /// callback's own HTTP response to Notify NL.
         /// </summary>
         /// <returns>
-        ///   <see langword="true"/> when the next channel was handed to "Notify NL" (now or by an earlier attempt);
-        ///   <see langword="false"/> when no channel is left or the attempt failed.
+        ///   FurtherActionTaken: <see langword="true"/> when the next channel was handed to "Notify NL" (now or by an
+        ///   earlier attempt); <see langword="false"/> when no channel is left or the attempt failed.
+        ///   <para>
+        ///     FollowUpNote: why the next channel was not sent, for the employee who follows the klantcontact up;
+        ///     <see langword="null"/> when there is nothing to add.
+        ///   </para>
         /// </returns>
-        private async Task<bool> ContinueMessageBoxFallbackAsync(MessageBoxNotifyReference reference, NotifyMethods failedChannel)
+        private async Task<(bool FurtherActionTaken, string? FollowUpNote)> ContinueMessageBoxFallbackAsync(
+            MessageBoxNotifyReference reference, NotifyMethods failedChannel)
         {
             try
             {
@@ -472,7 +482,21 @@ namespace EventsHandler.Services.Responding.v2
                             : StatusCodes.Status201Created
                     });
 
-                return fallbackResult.IsSuccess;
+                return (fallbackResult.IsSuccess, null);
+            }
+            catch (AttachmentUnavailableException exception)
+            {
+                // NOTE: A letter never goes out without its attachments, and nothing delivers a delivery receipt's
+                //       fallback again. So no letter: the klantcontact names the document instead, for manual
+                //       follow-up (#271). Whether the failure may pass or not makes no difference here.
+                OmcController.LogApiResponse(
+                    LogLevel.Error,
+                    new ObjectResult(new { message = $"[MOBB fallback] Letter not sent: {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (false, $"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.DocumentUuid)}");
             }
             catch (Exception exception)
             {
@@ -483,8 +507,32 @@ namespace EventsHandler.Services.Responding.v2
                         StatusCode = StatusCodes.Status500InternalServerError
                     });
 
-                return false;
+                return (false, null);
             }
+        }
+
+        /// <summary>
+        /// Adds why the next channel of a MOBB Bericht was not sent to the body of the klantcontact.
+        /// </summary>
+        /// <remarks>
+        ///   Like <see cref="AppendFailureReason"/>, the body is cut, not the note, so the note always fits
+        ///   <see cref="ContactMomentContent.MaxLength"/> whole.
+        /// </remarks>
+        internal static string AppendFollowUpNote(string body, string? followUpNote)
+        {
+            if (string.IsNullOrWhiteSpace(followUpNote))
+            {
+                return body;
+            }
+
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                return followUpNote;
+            }
+
+            string suffix = $"\n\n{followUpNote}";
+
+            return $"{ContactMomentContent.Truncate(body, ContactMomentContent.MaxLength - suffix.Length)}{suffix}";
         }
 
         private void LogContactRegistration(DeliveryReceipt callback, FeedbackTypes feedbackType)
@@ -520,7 +568,7 @@ namespace EventsHandler.Services.Responding.v2
             return feedbackType switch
             {
                 FeedbackTypes.Success =>
-                    subject == string.Empty
+                    string.IsNullOrEmpty(subject)  // Notify NL returns no subject (null) for an SMS
                         ? notificationMethod switch
                         {
                             NotifyMethods.Email => UxMessages.Email.SuccessSubject,
@@ -552,7 +600,7 @@ namespace EventsHandler.Services.Responding.v2
             return feedbackType switch
             {
                 FeedbackTypes.Success =>
-                    body == string.Empty
+                    string.IsNullOrEmpty(body)
                         ? notificationMethod switch
                         {
                             NotifyMethods.Email => UxMessages.Email.SuccessBody,

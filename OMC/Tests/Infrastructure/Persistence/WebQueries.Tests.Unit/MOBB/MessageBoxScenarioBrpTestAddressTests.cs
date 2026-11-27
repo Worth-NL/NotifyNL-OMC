@@ -1,11 +1,13 @@
 // © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Settings.Configuration;
 using Common.Settings.Extensions;
 using Common.Tests.Utilities._TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using System.Net;
 using System.Text.Json;
 using WebQueries.DataQuerying.Adapter.Interfaces;
 using WebQueries.DataQuerying.Models.Responses;
@@ -13,9 +15,11 @@ using WebQueries.DataQuerying.Proxy.Interfaces;
 using WebQueries.DataSending.Clients.Factories.Interfaces;
 using WebQueries.DataSending.Clients.Interfaces;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.MOBB.Models;
+using WebQueries.Register.Interfaces;
 using ZgwModels.Enums;
 using ZgwModels.Mapping.Models.POCOs.NotificatieApi;
 using ZgwModels.Mapping.Models.POCOs.OpenKlant;
@@ -41,6 +45,7 @@ namespace WebQueries.Tests.Unit.MOBB
         private OmcConfiguration _configuration = null!;
         private Mock<IQueryContext> _mockedQueryContext = null!;
         private Mock<INotifyClient> _mockedNotifyClient = null!;
+        private Mock<IServiceProvider> _mockedServiceProvider = null!;
         private IMessageBoxScenario _scenario = null!;
 
         [SetUp]
@@ -102,14 +107,14 @@ namespace WebQueries.Tests.Unit.MOBB
                 .Returns("test-reference");
 
             // Strict and without setups: BRP must not be resolved, let alone called.
-            var mockedServiceProvider = new Mock<IServiceProvider>(MockBehavior.Strict);
+            this._mockedServiceProvider = new Mock<IServiceProvider>(MockBehavior.Strict);
 
             this._scenario = new MessageBoxScenarioImplementation(
                 mockedDataQuery.Object,
                 mockedNotifyClientFactory.Object,
                 mockedSerializer.Object,
                 this._configuration,
-                mockedServiceProvider.Object,
+                this._mockedServiceProvider.Object,
                 NullLogger<MessageBoxScenarioImplementation>.Instance);
         }
 
@@ -181,6 +186,140 @@ namespace WebQueries.Tests.Unit.MOBB
                 It.Is<Dictionary<string, object>>(personalization => (bool)personalization["wasNotificatie"] == false),
                 It.IsAny<string>(),
                 null), Times.Once);
+        }
+
+        private Guid SetUpAttachmentThatCannotBeFetched(HttpStatusCode statusCode = HttpStatusCode.BadGateway)
+        {
+            Guid documentUuid = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetVtbMessageAsync(It.IsAny<Uri>()))
+                .ReturnsAsync(new VtbMessage
+                {
+                    MessageText = "Hello citizen",
+                    RecipientUrn = $"urn:nld:bsn:{TestBsn}",
+                    MessageTypeUri = s_messageTypeUri,
+                    Attachments = [new VtbMessage.Attachment { InformationObjectUrn = $"urn:nld:informatieobject:uuid:{documentUuid}" }]
+                });
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ThrowsAsync(new HttpRequestException(statusCode.ToString(), null, statusCode));
+
+            return documentUuid;
+        }
+
+        private static JsonElement BuildCloudEvent()
+        {
+            return JsonSerializer.SerializeToElement(new
+            {
+                type = "nl.overheid.berichten.bericht-gepubliceerd",
+                subject = s_messageUuid.ToString()
+            });
+        }
+
+        private Mock<ITelemetryService> SetUpTelemetry(HttpRequestResponse registration)
+        {
+            var mockedTelemetry = new Mock<ITelemetryService>(MockBehavior.Strict);
+            mockedTelemetry
+                .Setup(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>(), It.IsAny<string>(), It.IsAny<string[]>()))
+                .ReturnsAsync(registration);
+
+            this._mockedServiceProvider
+                .Setup(mock => mock.GetService(typeof(ITelemetryService)))
+                .Returns(mockedTelemetry.Object);
+
+            return mockedTelemetry;
+        }
+
+        [TestCase(HttpStatusCode.BadGateway)]
+        [TestCase(HttpStatusCode.NotFound)]
+        public void HandleDeliveryFailureAsync_EmailFailed_AttachmentCannotBeFetched_SendsNoLetter_NamesTheDocument(HttpStatusCode statusCode)
+        {
+            // NOTE: A letter never goes out without its attachments, and nothing delivers a delivery receipt's
+            //       fallback again. So no letter: the exception names the document for the klantcontact (#271).
+
+            // Arrange
+            Guid documentUuid = SetUpAttachmentThatCannotBeFetched(statusCode);
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = false };
+
+            // Act & Assert
+            AttachmentUnavailableException? exception = Assert.ThrowsAsync<AttachmentUnavailableException>(() =>
+                this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Email));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception!.DocumentUuid, Is.EqualTo(documentUuid));
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            });
+        }
+
+        [Test]
+        public void ProcessCloudEventAsync_LetterAttachmentCannotBeFetchedForNow_Throws_SoOpenNotificatiesDeliversAgain()
+        {
+            // Arrange
+            SetUpAttachmentThatCannotBeFetched(HttpStatusCode.BadGateway);
+
+            // Act & Assert
+            Assert.ThrowsAsync<AttachmentUnavailableException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent()));
+
+            this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+        }
+
+        [TestCase(HttpStatusCode.NotFound)]
+        [TestCase(HttpStatusCode.Forbidden)]
+        public async Task ProcessCloudEventAsync_LetterAttachmentPermanentlyUnavailable_SendsNoLetter_RegistersAFailedKlantcontact(
+            HttpStatusCode statusCode)
+        {
+            // NOTE: Never a letter without its attachments. A retry will not bring this one back, so a failed klantcontact
+            //       with the reason and "verdereActieOndernomen" false, for an employee to pick up manually (#271).
+
+            // Arrange
+            Guid documentUuid = SetUpAttachmentThatCannotBeFetched(statusCode);
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);  // Nothing for Open Notificaties to deliver again
+
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.Is<MessageBoxNotifyReference>(reference => reference.MessageId == s_messageUuid && !reference.Mobb),
+                    NotifyMethods.Letter,
+                    It.IsAny<string>(),
+                    It.Is<string[]>(messages =>
+                        messages[1] == string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, documentUuid) &&
+                        messages[2] == "false" &&    // indicatieContactGelukt
+                        messages[4] == "false")),    // verdereActieOndernomen
+                    Times.Once);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_LetterAttachmentPermanentlyUnavailable_RegistrationFails_ReturnsFailure_SoItIsDeliveredAgain()
+        {
+            // Arrange
+            SetUpAttachmentThatCannotBeFetched(HttpStatusCode.NotFound);
+            SetUpTelemetry(HttpRequestResponse.Failure("OpenKlant unavailable"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsFailure, Is.True);
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            });
         }
 
         [TestCase("Production")]

@@ -115,6 +115,18 @@ namespace Common.Constants
             /// The body of a message that could not be placed in the Berichtenbox.
             /// </summary>
             public const string FailureBody = "Het bericht kon niet in uw Berichtenbox van MijnOverheid worden geplaatst.";
+
+            /// <summary>
+            /// Why a letter was not sent: an attachment could not be fetched, and a letter never goes out without its
+            /// attachments. For the employee who follows it up, so it names the document. The body of the failed
+            /// klantcontact of the letter itself, or added to the one of the failed delivery it should have followed.
+            /// </summary>
+            /// <remarks>
+            ///   {0} - the UUID of the document (informatieobject).
+            /// </remarks>
+            public const string LetterNotSentAttachmentUnavailable =
+                "De brief is niet verstuurd, omdat bijlage (informatieobject) {0} niet kon worden opgehaald " +
+                "bij de Documenten API. Handmatige opvolging nodig.";
         }
     }
 }

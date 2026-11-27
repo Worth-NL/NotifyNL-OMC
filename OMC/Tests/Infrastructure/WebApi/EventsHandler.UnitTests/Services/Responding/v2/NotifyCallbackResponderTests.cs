@@ -9,14 +9,17 @@ using EventsHandler.Services.Responding.v2;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using System.Net;
 using WebQueries.DataQuerying.Models.Responses;
 using WebQueries.DataSending.Interfaces;
 using WebQueries.DataSending.Models.DTOs;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.Print.Interfaces;
 using WebQueries.MOBB.Models;
 using WebQueries.Producten.Models;
+using WebQueries.Register;
 using WebQueries.Register.Interfaces;
 using WebQueries.Tracing;
 using ZgwModels.Enums;
@@ -218,6 +221,25 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             });
         }
 
+        [TestCase(NotifyMethods.Sms, UxMessages.Sms.SuccessSubject, UxMessages.Sms.SuccessBody)]
+        [TestCase(NotifyMethods.Email, UxMessages.Email.SuccessSubject, UxMessages.Email.SuccessBody)]
+        public void DetermineUserMessage_Success_NullSubjectOrBodyFromNotify_UsesTheFixedTextsOfTheChannel(
+            NotifyMethods notificationMethod, string expectedSubject, string expectedBody)
+        {
+            // NOTE: Notify NL returns "subject": null for an SMS, not an empty string.
+
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Success, notificationMethod, null!);
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(FeedbackTypes.Success, notificationMethod, null!);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo(expectedSubject));
+                Assert.That(body, Is.EqualTo(expectedBody));
+            });
+        }
+
         [Test]
         public void DetermineUserMessage_FailedLetter_UsesTheLetterSubjectAsSubject()
         {
@@ -277,6 +299,68 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
 
             // Assert
             Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
+        }
+
+        [TestCase(HttpStatusCode.BadGateway, false)]
+        [TestCase(HttpStatusCode.NotFound, true)]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_AttachmentUnavailable_NamesTheDocumentInTheKlantcontact(
+            HttpStatusCode statusCode, bool isPermanent)
+        {
+            // NOTE: No letter without its attachment: the klantcontact says why and which document, for manual follow-up (#271).
+
+            // Arrange
+            Guid documentUuid = Guid.Parse("55555555-5555-5555-5555-555555555555");
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new AttachmentUnavailableException(
+                    documentUuid, new HttpRequestException(statusCode.ToString(), null, statusCode), isPermanent));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                string? body = this._reportedMessages?.ElementAtOrDefault(1);
+
+                Assert.That(body, Does.StartWith(UxMessages.Email.FailureBody));
+                Assert.That(body, Does.EndWith($"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, documentUuid)}"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
+
+                // The registration succeeded, so Notify NL does not retry the callback
+                Assert.That((result as ObjectResult)?.StatusCode, Is.Not.EqualTo(StatusCodes.Status500InternalServerError));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_OtherFallbackFailure_AddsNoFollowUpNote()
+        {
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new HttpRequestException("OpenVTB unavailable"));
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(UxMessages.Email.FailureBody));
+        }
+
+        [Test]
+        public void AppendFollowUpNote_LongBody_CutsTheBody_KeepsTheNoteWhole()
+        {
+            // Arrange
+            string body = new('x', ContactMomentContent.MaxLength);
+            const string note = "Vervolg: handmatige opvolging nodig.";
+
+            // Act
+            string result = NotifyCallbackResponder.AppendFollowUpNote(body, note);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Has.Length.LessThanOrEqualTo(ContactMomentContent.MaxLength));
+                Assert.That(result, Does.EndWith($"\n\n{note}"));
+            });
         }
 
         [Test]

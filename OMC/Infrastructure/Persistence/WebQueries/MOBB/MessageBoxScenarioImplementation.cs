@@ -1,6 +1,7 @@
-﻿using System.Net;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Common.Constants;
 using Common.Extensions;
 using Common.Settings.Configuration;
 using Common.Settings.Extensions;
@@ -18,6 +19,7 @@ using WebQueries.DataSending.Models.Reponses;
 using WebQueries.Exceptions;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.MOBB.Models;
+using WebQueries.Register.Interfaces;
 using WebQueries.Tracing;
 using ZgwModels.Enums;
 using ZgwModels.Extensions;
@@ -261,7 +263,7 @@ namespace WebQueries.MOBB
             string modifiedMessageText = $"{messageData.MessageText}{HardcodedMessagePostfix}";
 
             // Step 10: Fetch attachments (maximum 2) as SingularInformationObject
-            List<SingularInformationObject> documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments);
+            List<SingularInformationObject> documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, skipPermanentFailures: true);
 
             // Step 11: Build the request payload for NotifyNL/MOBB
             var notifyAttachments = documents
@@ -342,7 +344,7 @@ namespace WebQueries.MOBB
                     "Message {MessageId}: e-mail step skipped, NOTIFY_TEMPLATEID_EMAIL_MESSAGEBOX is not set; going straight to letter fallback.",
                     messageUuid);
                 TraceContext.Emit("notify-email", "abort", "e-mail step skipped: no e-mail template configured; falling back to a letter");
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
             }
 
             if (string.IsNullOrEmpty(partyData.EmailAddress))
@@ -350,7 +352,7 @@ namespace WebQueries.MOBB
                 // BPMN: the digitale-post eligibility gateway ("Nee, geen digitale post") -> straight to letter.
                 _logger.LogInformation("Message {MessageId}: no email address on file; going straight to letter fallback.", messageUuid);
                 TraceContext.Emit("mobbemailadres", "abort", "no e-mail address on file; falling back to a letter");
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
             }
 
             TraceContext.Emit("mobbemailadres", "ok", "e-mail address on file");
@@ -396,7 +398,7 @@ namespace WebQueries.MOBB
                 _logger.LogWarning(
                     "Message {MessageId}: digitale-post (email) send not accepted by Notify NL ({Error}); falling back to letter, as nothing delivers this again.",
                     messageUuid, sendResponse.Error);
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
             }
 
             _logger.LogInformation("Message {MessageId}: digitale-post (email) send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
@@ -429,9 +431,12 @@ namespace WebQueries.MOBB
         /// team before relying on this in production.
         /// </para>
         /// </remarks>
+        /// <param name="isRedelivered">
+        ///   Whether a failure returned from here makes the trigger come again; see <see cref="SendDigitalePostFallbackAsync"/>.
+        /// </param>
         private async Task<HttpRequestResponse> SendLetterFallbackAsync(
             JsonElement cloudEvent, Guid messageUuid, Guid partyId, string recipientBsn,
-            VtbMessage messageData, IQueryContext queryContext, bool wasGefaaldeNotificatie)
+            VtbMessage messageData, IQueryContext queryContext, bool wasGefaaldeNotificatie, bool isRedelivered)
         {
             _logger.LogInformation("Message {MessageId}: attempting letter fallback (was notificatie failed: {WasGefaaldeNotificatie}).",
                 messageUuid, wasGefaaldeNotificatie);
@@ -498,7 +503,20 @@ namespace WebQueries.MOBB
 
             // Reuse the same attachment-fetching helper the MOBB send path uses (Step 10); a letter can
             // carry the same base64 file content, just without the {file, filename} shape MOBB uses.
-            List<SingularInformationObject> documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments);
+            //
+            // NOTE: A letter never goes out without its attachments (#271). Every failure throws: on the CloudEvent
+            //       path one that may pass is delivered again by Open Notificaties, and on the delivery-receipt path
+            //       the klantcontact of the failed delivery names the document. Only a permanent one on the CloudEvent
+            //       path is handled here, as nothing else would register it.
+            List<SingularInformationObject> documents;
+            try
+            {
+                documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, skipPermanentFailures: false);
+            }
+            catch (AttachmentUnavailableException exception) when (isRedelivered && exception.IsPermanent)
+            {
+                return await RegisterLetterNotSentAsync(messageUuid, partyId, messageData, wasGefaaldeNotificatie, exception);
+            }
             List<string> attachmentContents = documents
                 .Where(document => !string.IsNullOrEmpty(document.Content))
                 .Select(document => document.Content!)
@@ -537,6 +555,56 @@ namespace WebQueries.MOBB
             TraceContext.Emit("notify-post", "ok", "letter accepted by Notify NL");
 
             return HttpRequestResponse.Success($"Letter notification sent. Attachments: {attachmentContents.Count}");
+        }
+
+        /// <summary>
+        /// Registers a failed klantcontact for a letter that is not sent, because one of its attachments cannot be
+        /// fetched and trying again will not change that (#271).
+        /// </summary>
+        /// <remarks>
+        ///   A letter never goes out without its attachments. With "verdereActieOndernomen" false and the document
+        ///   named in the body, an employee can pick it up manually.
+        ///   <para>
+        ///     Success once registered, so Open Notificaties does not deliver the CloudEvent again for nothing. A
+        ///     failed registration returns a failure, so it does deliver again and the registration is retried.
+        ///   </para>
+        /// </remarks>
+        private async Task<HttpRequestResponse> RegisterLetterNotSentAsync(
+            Guid messageUuid, Guid partyId, VtbMessage messageData, bool wasGefaaldeNotificatie,
+            AttachmentUnavailableException exception)
+        {
+            _logger.LogError(exception,
+                "Message {MessageId}: letter not sent, attachment {DocumentUuid} cannot be fetched and trying again will not change that; registering a failed klantcontact for manual follow-up.",
+                messageUuid, exception.DocumentUuid);
+            TraceContext.Emit("notify-post", "abort", $"letter not sent: attachment {exception.DocumentUuid} cannot be fetched");
+
+            var reference = new MessageBoxNotifyReference
+            {
+                MessageId = messageUuid,
+                PartyId = partyId,
+                Mobb = false,
+                WasGefaaldeNotificatie = wasGefaaldeNotificatie,
+                MessageTypeUri = messageData.MessageTypeUri
+            };
+
+            // Resolved lazily, like BRP: only this rare path needs it
+            ITelemetryService telemetry = _serviceProvider.GetRequiredService<ITelemetryService>();
+
+            HttpRequestResponse registration = await telemetry.ReportMessageBoxCompletionAsync(
+                reference,
+                NotifyMethods.Letter,
+                string.Empty,
+                UxMessages.Letter.FailureSubject,
+                string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.DocumentUuid),
+                "false",       // indicatieContactGelukt
+                string.Empty,  // plaatsgevondenOp: now
+                "false");      // verdereActieOndernomen: for manual follow-up
+
+            return registration.IsSuccess
+                ? HttpRequestResponse.Success(
+                    $"Letter not sent: attachment {exception.DocumentUuid} cannot be fetched; failed klantcontact registered for manual follow-up.")
+                : HttpRequestResponse.Failure(
+                    $"Letter not sent: attachment {exception.DocumentUuid} cannot be fetched, and the failed klantcontact could not be registered: {registration.JsonResponse}");
         }
 
         /// <summary>
@@ -669,7 +737,7 @@ namespace WebQueries.MOBB
             // BPMN: the email delivery-outcome gateway ("Notificatie gelukt?") -> "Nee" -> the email-failure
             // contactmoment step (flag "Was notificatie") -> falls through to letter.
             _logger.LogInformation("Message {MessageId}: digitale-post (email) delivery failed; attempting letter fallback.", reference.MessageId);
-            return await SendLetterFallbackAsync(reference.CloudEvent, reference.MessageId, reference.PartyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: true);
+            return await SendLetterFallbackAsync(reference.CloudEvent, reference.MessageId, reference.PartyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: true, isRedelivered: false);
         }
 
         /// <summary>
@@ -823,7 +891,8 @@ namespace WebQueries.MOBB
         /// </summary>
         private async Task<List<SingularInformationObject>> FetchAttachmentsWithTraceAsync(
             IQueryContext queryContext,
-            VtbMessage.Attachment[]? attachments)
+            VtbMessage.Attachment[]? attachments,
+            bool skipPermanentFailures)
         {
             if (attachments is not { Length: > 0 })
             {
@@ -834,7 +903,7 @@ namespace WebQueries.MOBB
             List<SingularInformationObject> documents;
             try
             {
-                documents = await FetchAttachmentsAsync(queryContext, attachments);
+                documents = await FetchAttachmentsAsync(queryContext, attachments, skipPermanentFailures);
             }
             catch (Exception exception)
             {
@@ -846,9 +915,15 @@ namespace WebQueries.MOBB
             return documents;
         }
 
+        /// <param name="skipPermanentFailures">
+        ///   <see langword="true"/> for the Berichtenbox: an attachment that trying again will not bring back is skipped
+        ///   and the Bericht goes out without it. <see langword="false"/> for a letter, which never goes out without
+        ///   its attachments (#271): every failure throws <see cref="AttachmentUnavailableException"/>.
+        /// </param>
         private async Task<List<SingularInformationObject>> FetchAttachmentsAsync(
             IQueryContext queryContext,
-            VtbMessage.Attachment[]? attachments)
+            VtbMessage.Attachment[]? attachments,
+            bool skipPermanentFailures)
         {
             var documents = new List<SingularInformationObject>();
 
@@ -882,18 +957,45 @@ namespace WebQueries.MOBB
 
                     documents.Add(document);
                 }
-                // NOTE: Only a document that is not there is skipped: delivering the CloudEvent again would not
-                //       bring it back. Any other failure (the Documenten API unreachable, a 5xx, a timeout) is
-                //       left to fail the notification, so Open Notificaties delivers the CloudEvent again rather
-                //       than the Bericht going out for good without its attachment (#271).
-                catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+                // NOTE: For the Berichtenbox, a failure that trying again will not change (see
+                //       IsPermanentAttachmentFailure) skips the attachment: the Bericht goes out without it. Any other
+                //       failure (the Documenten API unreachable, a 5xx, a timeout), and every failure for a letter,
+                //       throws, so the Bericht does not go out for good without its attachment (#271).
+                catch (Exception exception) when (skipPermanentFailures && IsPermanentAttachmentFailure(exception))
                 {
                     _logger.LogError(exception,
-                        "Attachment {DocumentUuid} does not exist in the Documenten API; sending the Bericht without it.", documentUuid);
+                        "Attachment {DocumentUuid} cannot be used and trying again will not change that; sending the Bericht without it.",
+                        documentUuid);
+                }
+                catch (Exception exception)
+                {
+                    throw new AttachmentUnavailableException(documentUuid.Value, exception, IsPermanentAttachmentFailure(exception));
                 }
             }
 
             return documents;
+        }
+
+        /// <summary>
+        /// Whether fetching an attachment failed for a reason that trying again will not change.
+        /// </summary>
+        /// <remarks>
+        ///   Every 4xx but 408 and 429: the document is not there (404, 410), OMC may not read it (401, 403, e.g. its
+        ///   confidentiality level) or the request itself is wrong. Also a download link that is not a URL, or a
+        ///   response that cannot be read. A 5xx, 408, 429 or no response at all may pass, so it is not permanent.
+        /// </remarks>
+        private static bool IsPermanentAttachmentFailure(Exception exception)
+        {
+            return exception switch
+            {
+                HttpRequestException { StatusCode: { } statusCode } =>
+                    (int)statusCode is >= 400 and < 500 &&
+                    statusCode is not HttpStatusCode.RequestTimeout and not HttpStatusCode.TooManyRequests,
+
+                UriFormatException or JsonException => true,
+
+                _ => false
+            };
         }
 
         /// <summary>
