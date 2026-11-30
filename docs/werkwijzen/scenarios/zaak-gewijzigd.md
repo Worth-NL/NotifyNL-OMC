@@ -48,7 +48,7 @@ sequenceDiagram
     participant OK as OpenKlant
     participant NL as NotifyNL
 
-    NA->>OMC: POST /api/v2/events<br/>{kanaal=zaken, resource=status, actie=create,<br/>resourceUrl, mainObjectUri}
+    NA->>OMC: POST /Events/Listen<br/>{kanaal=zaken, resource=status, actie=create,<br/>resourceUrl, hoofdObject}
 
     rect rgb(240, 248, 255)
         Note over OMC,OZ: Scenario resolution
@@ -92,31 +92,46 @@ sequenceDiagram
         end
     end
 
-    alt geen involvedPartyUri — gebruik BSN
-        OMC->>OK: GET /klanten/?inpBsn={bsn}
+    alt geen involvedPartyUri — zoek op BSN
+        OMC->>OK: GET /partijen?partijIdentificator__codeSoortObjectId=bsn<br/>&partijIdentificator__objectId={bsn}&expand=digitaleAdressen
     else involvedPartyUri aanwezig
-        OMC->>OK: GET /partijen/{uuid}
+        OMC->>OK: GET /partijen/{uuid}?expand=digitaleAdressen
     end
-    OK-->>OMC: {voornaam, achternaam, emailadres, telefoonnummer, kanaal}
+    OK-->>OMC: {partij, digitaleAdressen (e-mail, telefoon), voorkeurskanaal}
 
     rect rgb(253, 242, 248)
         Note over OMC,NL: Notify
-        Note over OMC: Selecteer kanaal op basis van distributionChannel
-        OMC->>NL: POST /v2/notifications/email (of /sms / /letter)<br/>{template_id, personalisation, reference: {caseId, partyId}}
-        NL-->>OMC: {id, status: "created"}
+        Note over OMC: Selecteer kanaal op basis van het voorkeurskanaal (distributionChannel)
+        OMC->>NL: GET /v2/notifications?reference={reference}&template_type={email, sms of letter}
+        NL-->>OMC: {notifications}
+        alt al eerder verstuurd (herlevering)
+            Note over OMC: Niet opnieuw versturen
+            OMC-->>NA: HTTP 202 Accepted
+        else nog niet verstuurd
+            OMC->>NL: POST /v2/notifications/email (of /sms / /letter)<br/>{template_id, personalisation, reference: {zaak, partij}}
+            NL-->>OMC: 201 Created {id}
+            OMC-->>NA: HTTP 201 Created
+        end
     end
+
+    Note over NL: NotifyNL bezorgt de notificatie (asynchroon)
 
     rect rgb(255, 249, 231)
-        Note over OMC,OK: Contactmoment
-        OMC->>OK: POST /contactmomenten {kanaal, tekst, zaak, klant}
-        OK-->>OMC: {uuid, url}
-        OMC->>OK: POST /zaakcontactmomenten {zaak, contactmoment}
+        Note over NL,OK: Afleverstatus en klantcontact
+        NL->>OMC: POST /Notify/Confirm<br/>{id, reference, status}
+        Note over OMC: Tussentijdse status: niets registreren, HTTP 202
+        OMC->>NL: GET /v2/notifications/{id}
+        NL-->>OMC: {subject, body, sent_at}
+        OMC->>OK: GET /klantcontacten?hadBetrokkene__wasPartij__uuid={partij}<br/>&onderwerpobject__onderwerpobjectidentificatorObjectId={zaak}&kanaal={kanaal}
+        OK-->>OMC: {results}
+        alt nog geen klantcontact met dit NotifyNL-notificatie-id
+            OMC->>OK: POST /maak-klantcontact<br/>{klantcontact, betrokkene (partij), onderwerpobject (zaak)}
+            OK-->>OMC: 201 Created
+        end
+        OMC->>OK: POST /actorklantcontacten {actor (OMC), klantcontact}
         OK-->>OMC: 201 Created
-        OMC->>OK: POST /klantcontactmomenten {klant, contactmoment}
-        OK-->>OMC: 201 Created
+        OMC-->>NL: HTTP 201 Created (bij een fout: 500, NotifyNL probeert opnieuw)
     end
-
-    OMC-->>NA: HTTP 201 Created
 ```
 
 ---
@@ -171,7 +186,7 @@ Het OMC haalt aanvullende gegevens op:
 
 ### Stap 7 — Notificatie versturen
 
-Het OMC verstuurt de notificatie via NotifyNL met het geconfigureerde template en schrijft daarna een contactmoment terug naar OpenKlant. Het klantcontact krijgt het zaaktype als `hoofdOnderwerpType` (de URL).
+Het OMC verstuurt de notificatie via NotifyNL met het geconfigureerde template en antwoordt Open Notificaties met `201 Created` (of `202 Accepted` als de notificatie al eerder verstuurd was). Het klantcontact schrijft het OMC pas in OpenKlant als NotifyNL de afleverstatus terugmeldt via `/Notify/Confirm`, zowel bij een afgeleverde als bij een mislukte notificatie. Het klantcontact krijgt het zaaktype als `hoofdOnderwerpType` (de URL).
 
 ---
 

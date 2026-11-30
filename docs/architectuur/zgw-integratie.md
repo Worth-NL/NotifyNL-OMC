@@ -38,7 +38,6 @@ sequenceDiagram
     participant OZ as Open Zaak
     participant OK as Open Klant
     participant NL as NotifyNL
-    participant CM as Contactmomenten
 
     ON->>OMC: POST /Events/Listen (status event)
     OMC->>OMC: JWT valideren + scenario bepalen
@@ -46,13 +45,19 @@ sequenceDiagram
     OZ-->>OMC: Zaakgegevens
     OMC->>OZ: GET /statussen/{uuid} + /statustypen/{uuid}
     OZ-->>OMC: Status + statustype
-    OMC->>OK: GET digitaalAdres via BSN/KVK
+    OMC->>OK: GET /partijen (via BSN/KVK) met digitale adressen
     OK-->>OMC: E-mailadres / telefoonnummer
+    OMC->>NL: GET /v2/notifications?reference=… (al eerder verstuurd?)
+    NL-->>OMC: Nee
     OMC->>NL: POST /v2/notifications (met template + placeholders)
     NL-->>OMC: 201 Created
-    OMC->>CM: POST /contactmomenten (afleverrecord)
-    CM-->>OMC: 201 Created
-    OMC-->>ON: 201 Created
+    OMC-->>ON: 201 Created (202 als het al eerder verstuurd was)
+
+    Note over NL: Later, na de bezorging
+    NL->>OMC: POST /Notify/Confirm (afleverstatus)
+    OMC->>OK: POST /maak-klantcontact + /actorklantcontacten
+    OK-->>OMC: 201 Created
+    OMC-->>NL: 201 Created
 ```
 
 ---
