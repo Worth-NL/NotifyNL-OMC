@@ -301,10 +301,10 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
         }
 
-        [TestCase(HttpStatusCode.BadGateway, false)]
-        [TestCase(HttpStatusCode.NotFound, true)]
+        [TestCase(HttpStatusCode.BadGateway, false, "de Documenten API gaf een mogelijk tijdelijke fout (HTTP 502)")]
+        [TestCase(HttpStatusCode.NotFound, true, "het document bestaat niet (meer) in de Documenten API (HTTP 404)")]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_AttachmentUnavailable_NamesTheDocumentInTheKlantcontact(
-            HttpStatusCode statusCode, bool isPermanent)
+            HttpStatusCode statusCode, bool isPermanent, string reason)
         {
             // NOTE: No letter without its attachment: the klantcontact says why and which document, for manual follow-up (#271).
 
@@ -323,7 +323,8 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
                 string? body = this._reportedMessages?.ElementAtOrDefault(1);
 
                 Assert.That(body, Does.StartWith(UxMessages.Email.FailureBody));
-                Assert.That(body, Does.EndWith($"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, documentUuid)}"));
+                Assert.That(body, Does.EndWith(
+                    $"Vervolg: De brief is niet verstuurd, omdat bijlage (informatieobject) {documentUuid} niet kon worden gebruikt: {reason}. Handmatige opvolging nodig."));
                 Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
 
                 // The registration succeeded, so Notify NL does not retry the callback

@@ -487,8 +487,8 @@ namespace EventsHandler.Services.Responding.v2
             catch (AttachmentUnavailableException exception)
             {
                 // NOTE: A letter never goes out without its attachments, and nothing delivers a delivery receipt's
-                //       fallback again. So no letter: the klantcontact names the document instead, for manual
-                //       follow-up (#271). Whether the failure may pass or not makes no difference here.
+                //       fallback again. So no letter: the klantcontact names the attachment and the reason instead,
+                //       for manual follow-up (#271). Whether the failure may pass or not makes no difference here.
                 OmcController.LogApiResponse(
                     LogLevel.Error,
                     new ObjectResult(new { message = $"[MOBB fallback] Letter not sent: {exception.Message}" })
@@ -496,7 +496,7 @@ namespace EventsHandler.Services.Responding.v2
                         StatusCode = StatusCodes.Status500InternalServerError
                     });
 
-                return (false, $"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.DocumentUuid)}");
+                return (false, $"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.Attachment, exception.Reason)}");
             }
             catch (Exception exception)
             {

@@ -249,7 +249,7 @@ namespace WebQueries.Tests.Unit.MOBB
 
             Assert.Multiple(() =>
             {
-                Assert.That(exception!.DocumentUuid, Is.EqualTo(documentUuid));
+                Assert.That(exception!.Attachment, Is.EqualTo($"bijlage (informatieobject) {documentUuid}"));
                 this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
                     It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
             });
@@ -268,10 +268,10 @@ namespace WebQueries.Tests.Unit.MOBB
                 It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
         }
 
-        [TestCase(HttpStatusCode.NotFound)]
-        [TestCase(HttpStatusCode.Forbidden)]
+        [TestCase(HttpStatusCode.NotFound, "het document bestaat niet (meer) in de Documenten API (HTTP 404)")]
+        [TestCase(HttpStatusCode.Forbidden, "het OMC heeft geen toegang tot het document in de Documenten API (HTTP 403)")]
         public async Task ProcessCloudEventAsync_LetterAttachmentPermanentlyUnavailable_SendsNoLetter_RegistersAFailedKlantcontact(
-            HttpStatusCode statusCode)
+            HttpStatusCode statusCode, string reason)
         {
             // NOTE: Never a letter without its attachments. A retry will not bring this one back, so a failed klantcontact
             //       with the reason and "verdereActieOndernomen" false, for an employee to pick up manually (#271).
@@ -296,7 +296,8 @@ namespace WebQueries.Tests.Unit.MOBB
                     NotifyMethods.Letter,
                     It.IsAny<string>(),
                     It.Is<string[]>(messages =>
-                        messages[1] == string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, documentUuid) &&
+                        messages[0] == UxMessages.Letter.FailureSubject &&
+                        messages[1] == string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, $"bijlage (informatieobject) {documentUuid}", reason) &&
                         messages[2] == "false" &&    // indicatieContactGelukt
                         messages[4] == "false")),    // verdereActieOndernomen
                     Times.Once);
@@ -319,6 +320,46 @@ namespace WebQueries.Tests.Unit.MOBB
                 Assert.That(result.IsFailure, Is.True);
                 this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
                     It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_LetterAttachmentNamesNoDocument_SendsNoLetter_RegistersAFailedKlantcontact()
+        {
+            // NOTE: Until now such an attachment was silently left out, and the letter went without it.
+
+            // Arrange
+            this._mockedQueryContext
+                .Setup(mock => mock.GetVtbMessageAsync(It.IsAny<Uri>()))
+                .ReturnsAsync(new VtbMessage
+                {
+                    MessageText = "Hello citizen",
+                    RecipientUrn = $"urn:nld:bsn:{TestBsn}",
+                    MessageTypeUri = s_messageTypeUri,
+                    Attachments = [new VtbMessage.Attachment { InformationObjectUrn = string.Empty }]
+                });
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(),
+                    NotifyMethods.Letter,
+                    It.IsAny<string>(),
+                    It.Is<string[]>(messages =>
+                        messages[1] == string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable,
+                            "bijlage 1 van het bericht", "de bijlage verwijst niet naar een informatieobject (geen URN)") &&
+                        messages[4] == "false")),
+                    Times.Once);
             });
         }
 

@@ -1,5 +1,6 @@
 ﻿// © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Settings.Configuration;
 using Common.Tests.Utilities._TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +20,7 @@ using WebQueries.Exceptions;
 using WebQueries.MOBB;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.MOBB.Models;
+using WebQueries.Register.Interfaces;
 using ZgwModels.Enums;
 using ZgwModels.Mapping.Models.POCOs.NotificatieApi;
 using ZgwModels.Mapping.Models.POCOs.OpenKlant;
@@ -693,7 +695,11 @@ namespace WebQueries.Tests.Unit.MOBB
             AttachmentUnavailableException? exception = Assert.ThrowsAsync<AttachmentUnavailableException>(() =>
                 this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid)));
 
-            Assert.That(exception!.DocumentUuid, Is.EqualTo(documentUuid));
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception!.Attachment, Is.EqualTo($"bijlage (informatieobject) {documentUuid}"));
+                Assert.That(exception.IsPermanent, Is.False);
+            });
 
             this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -726,70 +732,171 @@ namespace WebQueries.Tests.Unit.MOBB
                 It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
         }
 
-        [TestCase(HttpStatusCode.NotFound)]
-        [TestCase(HttpStatusCode.Gone)]
-        [TestCase(HttpStatusCode.Forbidden)]     // e.g. the document's confidentiality level
-        [TestCase(HttpStatusCode.Unauthorized)]
-        [TestCase(HttpStatusCode.BadRequest)]
-        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentPermanentlyUnavailable_SendsWithoutIt_ReturnsSuccess(
-            HttpStatusCode statusCode)
+        private Mock<ITelemetryService> SetUpTelemetry(HttpRequestResponse registration)
         {
-            // NOTE: Trying again will not change a 4xx, so the Bericht still goes out, without that attachment.
+            var mockedTelemetry = new Mock<ITelemetryService>(MockBehavior.Strict);
+            mockedTelemetry
+                .Setup(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>(), It.IsAny<string>(), It.IsAny<string[]>()))
+                .ReturnsAsync(registration);
+
+            this._mockedServiceProvider
+                .Setup(mock => mock.GetService(typeof(ITelemetryService)))
+                .Returns(mockedTelemetry.Object);
+
+            return mockedTelemetry;
+        }
+
+        private void VerifyNotSentButRegistered(HttpRequestResponse result, Mock<ITelemetryService> mockedTelemetry, string attachment, string reason)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);  // Nothing for Open Notificaties to deliver again
+
+                this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
+
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.Is<MessageBoxNotifyReference>(reference => reference.MessageId == s_messageUuid && reference.Mobb),
+                    NotifyMethods.Mobb,
+                    It.IsAny<string>(),
+                    It.Is<string[]>(messages =>
+                        messages[0] == UxMessages.Mobb.FailureSubject &&
+                        messages[1] == string.Format(UxMessages.Mobb.NotSentAttachmentUnavailable, attachment, reason) &&
+                        messages[2] == "false" &&    // indicatieContactGelukt
+                        messages[4] == "false")),    // verdereActieOndernomen
+                    Times.Once);
+            });
+        }
+
+        [TestCase(HttpStatusCode.NotFound, "het document bestaat niet (meer) in de Documenten API (HTTP 404)")]
+        [TestCase(HttpStatusCode.Gone, "het document bestaat niet (meer) in de Documenten API (HTTP 410)")]
+        [TestCase(HttpStatusCode.Forbidden, "het OMC heeft geen toegang tot het document in de Documenten API (HTTP 403)")]  // e.g. its confidentiality level
+        [TestCase(HttpStatusCode.Unauthorized, "het OMC heeft geen toegang tot het document in de Documenten API (HTTP 401)")]
+        [TestCase(HttpStatusCode.BadRequest, "de Documenten API weigerde het verzoek (HTTP 400)")]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentPermanentlyUnavailable_SendsNothing_RegistersAFailedKlantcontactWithTheReason(
+            HttpStatusCode statusCode, string reason)
+        {
+            // NOTE: Never a Bericht without its attachments. A retry will not bring this one back, so a failed klantcontact
+            //       naming the attachment and the reason, with "verdereActieOndernomen" false, for manual follow-up (#271).
 
             // Arrange
             Guid documentUuid = Guid.NewGuid();
             SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
             SetUpPartyData(BuildPartyData());
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentAsync(documentUuid))
                 .ThrowsAsync(new HttpRequestException("Not usable", null, statusCode));
 
-            this._mockedNotifyClient
-                .Setup(mock => mock.SendMessageBoxNotificationAsync(
-                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                    It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()))
-                .ReturnsAsync(NotifySendResponse.Success());
-
             // Act
             HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
 
             // Assert
-            Assert.Multiple(() =>
-            {
-                Assert.That(result.IsSuccess, Is.True);
-
-                this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
-                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                    It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()), Times.Once);
-            });
+            VerifyNotSentButRegistered(result, mockedTelemetry, $"bijlage (informatieobject) {documentUuid}", reason);
         }
 
         [Test]
-        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentDownloadLinkIsNotAUrl_SendsWithoutIt_ReturnsSuccess()
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentDownloadLinkIsNotAUrl_SendsNothing_RegistersAFailedKlantcontact()
         {
-            // NOTE: A broken download link stays broken on a retry, so it is skipped like a 4xx.
+            // NOTE: A broken download link stays broken on a retry, so it is handled like a 4xx.
 
             // Arrange
             Guid documentUuid = Guid.NewGuid();
             SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
             SetUpPartyData(BuildPartyData());
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
 
             this._mockedQueryContext
                 .Setup(mock => mock.GetDocumentAsync(documentUuid))
                 .ReturnsAsync(new SingularInformationObject { Content = "not a url", Filename = "file.pdf" });
 
-            this._mockedNotifyClient
-                .Setup(mock => mock.SendMessageBoxNotificationAsync(
-                    TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                    It.Is<IEnumerable<Attachment>>(attachments => !attachments.Any()), It.IsAny<string>()))
-                .ReturnsAsync(NotifySendResponse.Success());
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
+
+            // Assert
+            VerifyNotSentButRegistered(result, mockedTelemetry,
+                $"bijlage (informatieobject) {documentUuid}", "de downloadlink van het document is geen geldige URL");
+        }
+
+        [TestCase(null, "file.pdf", "het document heeft geen inhoud in de Documenten API")]
+        [TestCase("", "file.pdf", "het document heeft geen inhoud in de Documenten API")]
+        [TestCase("https://openzaak.test/download", "", "het document heeft geen bestandsnaam in de Documenten API")]
+        public async Task ProcessCloudEventAsync_MobbEligible_DocumentWithoutContentOrFilename_SendsNothing_RegistersAFailedKlantcontact(
+            string? content, string filename, string reason)
+        {
+            // NOTE: Until now such an attachment was silently left out.
+
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ReturnsAsync(new SingularInformationObject { Content = content, Filename = filename });
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentContentAsync(It.IsAny<Uri>()))
+                .ReturnsAsync("base64content");
 
             // Act
             HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
 
             // Assert
-            Assert.That(result.IsSuccess, Is.True);
+            VerifyNotSentButRegistered(result, mockedTelemetry, $"bijlage (informatieobject) {documentUuid}", reason);
+        }
+
+        [TestCase(null, "de bijlage verwijst niet naar een informatieobject (geen URN)")]
+        [TestCase("", "de bijlage verwijst niet naar een informatieobject (geen URN)")]
+        [TestCase("urn:nld:informatieobject:nummer:42", "de URN van de bijlage (urn:nld:informatieobject:nummer:42) bevat geen UUID van een informatieobject")]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentNamesNoDocument_SendsNothing_RegistersAFailedKlantcontact(
+            string? urn, string reason)
+        {
+            // NOTE: Until now such an attachment was silently left out. It is named by its place in the Bericht.
+
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid), new VtbMessage.Attachment { InformationObjectUrn = urn! }]));
+            SetUpPartyData(BuildPartyData());
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ReturnsAsync(new SingularInformationObject { Content = "https://openzaak.test/download", Filename = "file.pdf" });
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentContentAsync(It.IsAny<Uri>()))
+                .ReturnsAsync("base64content");
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
+
+            // Assert
+            VerifyNotSentButRegistered(result, mockedTelemetry, "bijlage 2 van het bericht", reason);
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_MobbEligible_AttachmentPermanentlyUnavailable_RegistrationFails_ReturnsFailure_SoItIsDeliveredAgain()
+        {
+            // Arrange
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+            SetUpTelemetry(HttpRequestResponse.Failure("OpenKlant unavailable"));
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
+
+            // Assert
+            Assert.That(result.IsFailure, Is.True);
         }
 
         [Test]

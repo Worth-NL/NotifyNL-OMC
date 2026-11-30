@@ -263,17 +263,28 @@ namespace WebQueries.MOBB
             string modifiedMessageText = $"{messageData.MessageText}{HardcodedMessagePostfix}";
 
             // Step 10: Fetch attachments (maximum 2) as SingularInformationObject
-            List<SingularInformationObject> documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, skipPermanentFailures: true);
+            //
+            // NOTE: A Bericht never goes out without its attachments (#271). One that may pass throws, so Open
+            //       Notificaties delivers the CloudEvent again; one that a retry will not bring back registers a
+            //       failed klantcontact naming the attachment and the reason, for an employee to pick up manually.
+            List<SingularInformationObject> documents;
+            try
+            {
+                documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, requireFilename: true);
+            }
+            catch (AttachmentUnavailableException exception) when (exception.IsPermanent)
+            {
+                return await RegisterNotSentAsync(messageUuid, partyId, messageData, NotifyMethods.Mobb, wasGefaaldeNotificatie: false, exception);
+            }
 
             // Step 11: Build the request payload for NotifyNL/MOBB
             var notifyAttachments = documents
-                .Where(document => !string.IsNullOrEmpty(document.Content) && !string.IsNullOrEmpty(document.Filename))
                 .Select(document => new Attachment { file = document.Content, filename = document.Filename })
                 .ToList();
 
-            // 0 to 2 attachments are allowed - an empty list proceeds normally, matching the underlying
+            // 0 to 2 attachments are allowed - a Bericht without any proceeds normally, matching the underlying
             // GovukNotify client's own (now-relaxed) validation.
-            _logger.LogDebug("Message {MessageId}: {Count} usable attachment(s) collected.", messageUuid, notifyAttachments.Count);
+            _logger.LogDebug("Message {MessageId}: {Count} attachment(s) collected.", messageUuid, notifyAttachments.Count);
 
             // Step 12: Build the reference (compressed & encoded CloudEvent + extras) and send via the MessageBox proxy
             string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: true);
@@ -506,19 +517,18 @@ namespace WebQueries.MOBB
             //
             // NOTE: A letter never goes out without its attachments (#271). Every failure throws: on the CloudEvent
             //       path one that may pass is delivered again by Open Notificaties, and on the delivery-receipt path
-            //       the klantcontact of the failed delivery names the document. Only a permanent one on the CloudEvent
-            //       path is handled here, as nothing else would register it.
+            //       the klantcontact of the failed delivery names the attachment and the reason. Only a permanent one
+            //       on the CloudEvent path is handled here, as nothing else would register it.
             List<SingularInformationObject> documents;
             try
             {
-                documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, skipPermanentFailures: false);
+                documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, requireFilename: false);
             }
             catch (AttachmentUnavailableException exception) when (isRedelivered && exception.IsPermanent)
             {
-                return await RegisterLetterNotSentAsync(messageUuid, partyId, messageData, wasGefaaldeNotificatie, exception);
+                return await RegisterNotSentAsync(messageUuid, partyId, messageData, NotifyMethods.Letter, wasGefaaldeNotificatie, exception);
             }
             List<string> attachmentContents = documents
-                .Where(document => !string.IsNullOrEmpty(document.Content))
                 .Select(document => document.Content!)
                 .ToList();
 
@@ -558,31 +568,40 @@ namespace WebQueries.MOBB
         }
 
         /// <summary>
-        /// Registers a failed klantcontact for a letter that is not sent, because one of its attachments cannot be
-        /// fetched and trying again will not change that (#271).
+        /// Registers a failed klantcontact for a Bericht that is not placed in the Berichtenbox or sent as a letter,
+        /// because one of its attachments cannot be used and trying again will not change that (#271).
         /// </summary>
         /// <remarks>
-        ///   A letter never goes out without its attachments. With "verdereActieOndernomen" false and the document
-        ///   named in the body, an employee can pick it up manually.
+        ///   A Bericht never goes out without its attachments. With "verdereActieOndernomen" false and the attachment
+        ///   and the reason in the body, an employee can pick it up manually.
         ///   <para>
         ///     Success once registered, so Open Notificaties does not deliver the CloudEvent again for nothing. A
         ///     failed registration returns a failure, so it does deliver again and the registration is retried.
         ///   </para>
         /// </remarks>
-        private async Task<HttpRequestResponse> RegisterLetterNotSentAsync(
-            Guid messageUuid, Guid partyId, VtbMessage messageData, bool wasGefaaldeNotificatie,
+        /// <param name="messageUuid">The UUID of the VTB message (Bericht).</param>
+        /// <param name="partyId">The resolved OpenKlant party GUID.</param>
+        /// <param name="messageData">The Bericht itself.</param>
+        /// <param name="channel">The channel that is not sent: <see cref="NotifyMethods.Mobb"/> or <see cref="NotifyMethods.Letter"/>.</param>
+        /// <param name="wasGefaaldeNotificatie">Whether a failed e-mail came before the letter that is not sent.</param>
+        /// <param name="exception">The attachment that cannot be used, and why.</param>
+        private async Task<HttpRequestResponse> RegisterNotSentAsync(
+            Guid messageUuid, Guid partyId, VtbMessage messageData, NotifyMethods channel, bool wasGefaaldeNotificatie,
             AttachmentUnavailableException exception)
         {
+            bool mobb = channel == NotifyMethods.Mobb;
+            string what = mobb ? "Bericht not placed in the Berichtenbox" : "letter not sent";
+
             _logger.LogError(exception,
-                "Message {MessageId}: letter not sent, attachment {DocumentUuid} cannot be fetched and trying again will not change that; registering a failed klantcontact for manual follow-up.",
-                messageUuid, exception.DocumentUuid);
-            TraceContext.Emit("notify-post", "abort", $"letter not sent: attachment {exception.DocumentUuid} cannot be fetched");
+                "Message {MessageId}: {What}, {Attachment} cannot be used ({Reason}) and trying again will not change that; registering a failed klantcontact for manual follow-up.",
+                messageUuid, what, exception.Attachment, exception.Reason);
+            TraceContext.Emit(mobb ? "berichtenbox" : "notify-post", "abort", $"{what}: {exception.Attachment} cannot be used: {exception.Reason}");
 
             var reference = new MessageBoxNotifyReference
             {
                 MessageId = messageUuid,
                 PartyId = partyId,
-                Mobb = false,
+                Mobb = mobb,
                 WasGefaaldeNotificatie = wasGefaaldeNotificatie,
                 MessageTypeUri = messageData.MessageTypeUri
             };
@@ -592,19 +611,21 @@ namespace WebQueries.MOBB
 
             HttpRequestResponse registration = await telemetry.ReportMessageBoxCompletionAsync(
                 reference,
-                NotifyMethods.Letter,
+                channel,
                 string.Empty,
-                UxMessages.Letter.FailureSubject,
-                string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.DocumentUuid),
+                mobb ? UxMessages.Mobb.FailureSubject : UxMessages.Letter.FailureSubject,
+                string.Format(
+                    mobb ? UxMessages.Mobb.NotSentAttachmentUnavailable : UxMessages.Mobb.LetterNotSentAttachmentUnavailable,
+                    exception.Attachment, exception.Reason),
                 "false",       // indicatieContactGelukt
                 string.Empty,  // plaatsgevondenOp: now
                 "false");      // verdereActieOndernomen: for manual follow-up
 
             return registration.IsSuccess
                 ? HttpRequestResponse.Success(
-                    $"Letter not sent: attachment {exception.DocumentUuid} cannot be fetched; failed klantcontact registered for manual follow-up.")
+                    $"{what}: {exception.Message}; failed klantcontact registered for manual follow-up.")
                 : HttpRequestResponse.Failure(
-                    $"Letter not sent: attachment {exception.DocumentUuid} cannot be fetched, and the failed klantcontact could not be registered: {registration.JsonResponse}");
+                    $"{what}: {exception.Message}, and the failed klantcontact could not be registered: {registration.JsonResponse}");
         }
 
         /// <summary>
@@ -877,22 +898,13 @@ namespace WebQueries.MOBB
         }
 
         /// <summary>
-        /// Fetches document metadata for attachments (bijlagen) from the Documenten API.
-        /// Walks the attachments in order (there is no priority/ordering field, so the source's own
-        /// order is trusted) and stops as soon as <see cref="MaxAttachments"/> usable ones are collected,
-        /// so an invalid or ignorable entry doesn't cost a slot that a later, valid attachment could fill.
-        /// </summary>
-        /// <param name="queryContext">The query context for retrieving document metadata.</param>
-        /// <param name="attachments">The list of attachments from the VTB message.</param>
-        /// <returns>A list of <see cref="SingularInformationObject"/> containing document metadata.</returns>
-        /// <summary>
         /// <see cref="FetchAttachmentsAsync"/>, traced as a call to the Documenten API — only when the
         /// Bericht has attachments at all, so a Bericht without any doesn't show a call that never happens.
         /// </summary>
         private async Task<List<SingularInformationObject>> FetchAttachmentsWithTraceAsync(
             IQueryContext queryContext,
             VtbMessage.Attachment[]? attachments,
-            bool skipPermanentFailures)
+            bool requireFilename)
         {
             if (attachments is not { Length: > 0 })
             {
@@ -903,7 +915,7 @@ namespace WebQueries.MOBB
             List<SingularInformationObject> documents;
             try
             {
-                documents = await FetchAttachmentsAsync(queryContext, attachments, skipPermanentFailures);
+                documents = await FetchAttachmentsAsync(queryContext, attachments, requireFilename);
             }
             catch (Exception exception)
             {
@@ -915,37 +927,53 @@ namespace WebQueries.MOBB
             return documents;
         }
 
-        /// <param name="skipPermanentFailures">
-        ///   <see langword="true"/> for the Berichtenbox: an attachment that trying again will not bring back is skipped
-        ///   and the Bericht goes out without it. <see langword="false"/> for a letter, which never goes out without
-        ///   its attachments (#271): every failure throws <see cref="AttachmentUnavailableException"/>.
+        /// <summary>
+        /// Fetches the attachments (bijlagen) of a Bericht from the Documenten API, in the Bericht's own order (there
+        /// is no priority/ordering field), up to <see cref="MaxAttachments"/>.
+        /// </summary>
+        /// <remarks>
+        ///   A Bericht never goes out without its attachments (#271), so every attachment that cannot be used throws
+        ///   <see cref="AttachmentUnavailableException"/>: one that names no document, a document that cannot be
+        ///   fetched, or one without content. A Bericht without attachments returns an empty list and goes out as usual.
+        /// </remarks>
+        /// <param name="queryContext">The query context for retrieving document metadata.</param>
+        /// <param name="attachments">The list of attachments from the VTB message.</param>
+        /// <param name="requireFilename">
+        ///   <see langword="true"/> for the Berichtenbox, which needs a file name for every attachment; a letter does not.
         /// </param>
+        /// <returns>The documents, each with its content.</returns>
+        /// <exception cref="AttachmentUnavailableException">An attachment cannot be used.</exception>
         private async Task<List<SingularInformationObject>> FetchAttachmentsAsync(
             IQueryContext queryContext,
             VtbMessage.Attachment[]? attachments,
-            bool skipPermanentFailures)
+            bool requireFilename)
         {
             var documents = new List<SingularInformationObject>();
 
             if (attachments == null || attachments.Length == 0)
                 return documents;
 
-            foreach (VtbMessage.Attachment attachment in attachments)
+            for (int index = 0; index < attachments.Length && documents.Count < MaxAttachments; index++)
             {
-                if (documents.Count == MaxAttachments)
-                    break;
+                string? urn = attachments[index].InformationObjectUrn;
+                string numbered = string.Format(UxMessages.Attachments.Numbered, index + 1);
 
-                if (string.IsNullOrEmpty(attachment.InformationObjectUrn))
-                    continue;
+                if (string.IsNullOrEmpty(urn))
+                {
+                    throw new AttachmentUnavailableException(numbered, UxMessages.Attachments.NoUrn);
+                }
 
-                Guid? documentUuid = ExtractUuidFromUrn(attachment.InformationObjectUrn);
+                Guid? documentUuid = ExtractUuidFromUrn(urn);
                 if (!documentUuid.HasValue)
-                    continue;
+                {
+                    throw new AttachmentUnavailableException(numbered, string.Format(UxMessages.Attachments.UrnWithoutUuid, urn));
+                }
 
+                SingularInformationObject document;
                 try
                 {
                     // Fetch document metadata from Documenten API
-                    SingularInformationObject document = await queryContext.GetDocumentAsync(documentUuid.Value);
+                    document = await queryContext.GetDocumentAsync(documentUuid.Value);
 
                     // "inhoud" is a download link on GET, not the file content itself (confirmed against
                     // the live Documenten API - see SingularInformationObject.Content's remarks), so the
@@ -954,23 +982,27 @@ namespace WebQueries.MOBB
                     {
                         document.Content = await queryContext.GetDocumentContentAsync(new Uri(document.Content));
                     }
-
-                    documents.Add(document);
                 }
-                // NOTE: For the Berichtenbox, a failure that trying again will not change (see
-                //       IsPermanentAttachmentFailure) skips the attachment: the Bericht goes out without it. Any other
-                //       failure (the Documenten API unreachable, a 5xx, a timeout), and every failure for a letter,
-                //       throws, so the Bericht does not go out for good without its attachment (#271).
-                catch (Exception exception) when (skipPermanentFailures && IsPermanentAttachmentFailure(exception))
-                {
-                    _logger.LogError(exception,
-                        "Attachment {DocumentUuid} cannot be used and trying again will not change that; sending the Bericht without it.",
-                        documentUuid);
-                }
+                // NOTE: Whether trying again may change it (see IsPermanentAttachmentFailure) decides what the caller
+                //       does: fail so Open Notificaties delivers again, or register a failed klantcontact.
                 catch (Exception exception)
                 {
                     throw new AttachmentUnavailableException(documentUuid.Value, exception, IsPermanentAttachmentFailure(exception));
                 }
+
+                string attachment = string.Format(UxMessages.Attachments.Document, documentUuid.Value);
+
+                if (string.IsNullOrEmpty(document.Content))
+                {
+                    throw new AttachmentUnavailableException(attachment, UxMessages.Attachments.NoContent);
+                }
+
+                if (requireFilename && string.IsNullOrEmpty(document.Filename))
+                {
+                    throw new AttachmentUnavailableException(attachment, UxMessages.Attachments.NoFilename);
+                }
+
+                documents.Add(document);
             }
 
             return documents;
