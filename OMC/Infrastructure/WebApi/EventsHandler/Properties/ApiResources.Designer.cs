@@ -358,6 +358,15 @@ namespace EventsHandler.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The notification has been successfully processed; it had already been sent to Notify NL, so it was not sent again..
+        /// </summary>
+        internal static string Processing_SUCCESS_Scenario_NotificationAlreadySent {
+            get {
+                return ResourceManager.GetString("Processing_SUCCESS_Scenario_NotificationAlreadySent", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The notification has been successfully processed and sent to Notify NL..
         /// </summary>
         internal static string Processing_SUCCESS_Scenario_NotificationSent {

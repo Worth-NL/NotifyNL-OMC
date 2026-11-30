@@ -237,6 +237,33 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing.Strategy.Base
         // TODO: Add GetPersonalization tests
 
         #region ProcessDataAsync()
+        [TestCase(false, false, false)]  // Both had already been sent before (#247): nothing new, answered with 202
+        [TestCase(true, false, true)]    // One of the two is new: answered with 201 (#277)
+        [TestCase(true, true, true)]
+        public async Task ProcessDataAsync_SendsEmailAndSms_IsSentOnlyWhenOneOfThemWasNew(bool isEmailNew, bool isSmsNew, bool expectedIsSent)
+        {
+            // Arrange
+            NotifyData emailData = new(NotifyMethods.Email);
+            NotifyData smsData = new(NotifyMethods.Sms);
+
+            this._mockedNotifyService.Setup(mock => mock.SendEmailAsync(emailData))
+                .ReturnsAsync(isEmailNew ? NotifySendResponse.Success() : NotifySendResponse.AlreadySent());
+            this._mockedNotifyService.Setup(mock => mock.SendSmsAsync(smsData))
+                .ReturnsAsync(isSmsNew ? NotifySendResponse.Success() : NotifySendResponse.AlreadySent());
+
+            INotifyScenario scenario = ArrangeSpecificScenario(typeof(CaseCreatedScenario));
+
+            // Act
+            ProcessingDataResponse actualResponse = await scenario.ProcessDataAsync(default, [emailData, smsData]);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(actualResponse.IsSuccess, Is.True);
+                Assert.That(actualResponse.IsSent, Is.EqualTo(expectedIsSent));
+            });
+        }
+
         [TestCase(typeof(CaseCreatedScenario))]
         [TestCase(typeof(CaseStatusUpdatedScenario))]
         [TestCase(typeof(CaseClosedScenario))]

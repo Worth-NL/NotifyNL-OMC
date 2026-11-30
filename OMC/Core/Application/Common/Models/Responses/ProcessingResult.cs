@@ -40,7 +40,13 @@ namespace Common.Models.Responses
 
         #region Responses
         /// <summary>
-        /// Success result.
+        /// Success result, having handed something on (see <see cref="ProcessingStatus.Sent"/>).
+        /// </summary>
+        public static ProcessingResult Sent(string description, object? json = null, BaseEnhancedDetails? details = null)
+            => new(ProcessingStatus.Sent, GetDescription(description, json), details ?? InfoDetails.Empty);
+
+        /// <summary>
+        /// Success result, without sending anything new.
         /// </summary>
         public static ProcessingResult Success(string description, object? json = null, BaseEnhancedDetails? details = null)
             => new(ProcessingStatus.Success, GetDescription(description, json), details ?? InfoDetails.Empty);

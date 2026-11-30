@@ -30,6 +30,12 @@ namespace Common.Enums.Responses
         /// <summary>
         /// The processing was failed (e.g., due to public errors). Retry is required.
         /// </summary>
-        Failure = 4
+        Failure = 4,
+
+        /// <summary>
+        /// The processing was successful and handed something on: a notification to "Notify NL", a KTO to the KTO
+        /// provider, or a message object to "Objecten". Unlike <see cref="Success"/>, where nothing new was sent.
+        /// </summary>
+        Sent = 5
     }
 }

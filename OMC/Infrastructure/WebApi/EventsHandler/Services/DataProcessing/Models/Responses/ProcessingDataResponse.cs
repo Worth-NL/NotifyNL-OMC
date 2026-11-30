@@ -26,19 +26,29 @@ namespace EventsHandler.Services.DataProcessing.Models.Responses
         internal string Message { get; }
 
         /// <summary>
+        /// Whether the scenario handed something on (e.g. a notification to "Notify NL"), rather than finding it was
+        /// all done before.
+        /// </summary>
+        internal bool IsSent { get; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="ProcessingDataResponse"/> struct.
         /// </summary>
-        private ProcessingDataResponse(bool isSuccess, string message)
+        private ProcessingDataResponse(bool isSuccess, string message, bool isSent = false)
         {
             this.IsSuccess = isSuccess;
             this.Message = message;
+            this.IsSent = isSent;
         }
 
         /// <summary>
         /// Success result.
         /// </summary>
-        internal static ProcessingDataResponse Success()
-            => new(true, ApiResources.Processing_SUCCESS_Scenario_DataProcessed);
+        /// <param name="isSent">
+        ///   Whether something was handed on; <see langword="false"/> when everything had already been done before.
+        /// </param>
+        internal static ProcessingDataResponse Success(bool isSent)
+            => new(true, ApiResources.Processing_SUCCESS_Scenario_DataProcessed, isSent);
 
         /// <summary>
         /// Specific failure result.

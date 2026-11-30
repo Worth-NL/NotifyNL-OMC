@@ -116,7 +116,7 @@ sequenceDiagram
         OK-->>OMC: 201 Created
     end
 
-    OMC-->>NA: HTTP 200 OK
+    OMC-->>NA: HTTP 201 Created
 ```
 
 ---

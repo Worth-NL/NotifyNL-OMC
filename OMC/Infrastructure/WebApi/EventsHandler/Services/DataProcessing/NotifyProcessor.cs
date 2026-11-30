@@ -120,11 +120,7 @@ namespace EventsHandler.Services.DataProcessing
 
                         // Pass the entire CloudEvent (jsonElement) to the scenario
                         HttpRequestResponse response = await _messageBoxScenario.ProcessCloudEventAsync(jsonElement);
-                        return response.IsFailure
-                            ? ProcessingResult.Failure(response.JsonResponse, describedJson, details)
-                            // Carry the scenario's own message through, so a deliberate drop ("Dropped: ...")
-                            // stays visible in the response and logs instead of reading as a normal send.
-                            : ProcessingResult.Success(response.JsonResponse, describedJson, details);
+                        return ToProcessingResult(response, describedJson, details);
                     }
                     else
                     {
@@ -179,7 +175,7 @@ namespace EventsHandler.Services.DataProcessing
 
                         return ktoResponse.IsFailure
                             ? ProcessingResult.Failure(ktoResponse.JsonResponse, json, details)
-                            : ProcessingResult.Success("Successfully sent KTO to KTO provider", json, details);
+                            : ProcessingResult.Sent("Successfully sent KTO to KTO provider", json, details);
                     }
                     catch (Exception ex)
                     {
@@ -195,9 +191,7 @@ namespace EventsHandler.Services.DataProcessing
                 {
                     HttpRequestResponse printResponse = await this._printScenario.ProcessPrintAsync(notification);
 
-                    return printResponse.IsFailure
-                        ? ProcessingResult.Failure(printResponse.JsonResponse, json, details)
-                        : ProcessingResult.Success(printResponse.JsonResponse, json, details);
+                    return ToProcessingResult(printResponse, json, details);
                 }
 
                 // Step 3e-ter: Special handling for the Product scenario. Same reason as the two branches
@@ -207,9 +201,7 @@ namespace EventsHandler.Services.DataProcessing
                 {
                     HttpRequestResponse productResponse = await this._productScenario.ProcessProductAsync(notification);
 
-                    return productResponse.IsFailure
-                        ? ProcessingResult.Failure(productResponse.JsonResponse, json, details)
-                        : ProcessingResult.Success(productResponse.JsonResponse, json, details);
+                    return ToProcessingResult(productResponse, json, details);
                 }
 
                 // Step 3f: For all other scenarios – query external data (OpenZaak, etc.)
@@ -231,8 +223,9 @@ namespace EventsHandler.Services.DataProcessing
                     ? ProcessingResult.Failure(
                         string.Format(ApiResources.Processing_ERROR_Scenario_NotificationNotSent,
                             processingDataResponse.Message), json, details)
-                    : ProcessingResult.Success(
-                        ApiResources.Processing_SUCCESS_Scenario_NotificationSent, json, details);
+                    : processingDataResponse.IsSent
+                        ? ProcessingResult.Sent(ApiResources.Processing_SUCCESS_Scenario_NotificationSent, json, details)
+                        : ProcessingResult.Success(ApiResources.Processing_SUCCESS_Scenario_NotificationAlreadySent, json, details);
             }
             catch (Exception exception)
             {
@@ -252,6 +245,23 @@ namespace EventsHandler.Services.DataProcessing
         }
 
         #region Helper methods
+
+        /// <summary>
+        /// The processing result of a scenario that answers with an <see cref="HttpRequestResponse"/>: the Berichtenbox,
+        /// the printstraat and products.
+        /// </summary>
+        /// <remarks>
+        ///   <see cref="ProcessingResult.Sent"/> (201) when it handed something to "Notify NL";
+        ///   <see cref="ProcessingResult.Success"/> (202) when it finished without sending anything new, such as a Bericht
+        ///   that needs no action or was sent before (#277). The scenario's own message is carried through either way,
+        ///   so a deliberate drop ("Dropped: ...") stays visible in the response and the logs.
+        /// </remarks>
+        private static ProcessingResult ToProcessingResult(HttpRequestResponse response, object json, BaseEnhancedDetails details)
+        {
+            return response.IsFailure ? ProcessingResult.Failure(response.JsonResponse, json, details)
+                 : response.IsSent    ? ProcessingResult.Sent(response.JsonResponse, json, details)
+                                      : ProcessingResult.Success(response.JsonResponse, json, details);
+        }
 
         private static bool IsCloudEvent(JsonElement potentialCloudEvent)
         {

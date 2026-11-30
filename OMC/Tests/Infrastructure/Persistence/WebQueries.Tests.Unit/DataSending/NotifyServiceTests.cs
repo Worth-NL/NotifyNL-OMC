@@ -206,6 +206,7 @@ namespace WebQueries.Tests.Unit.DataSending
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.False);  // Nothing new: answered with 202 (#277)
 
                 _notifyClientMock.Verify(c => c.SendEmailAsync(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()), Times.Never);
@@ -228,6 +229,7 @@ namespace WebQueries.Tests.Unit.DataSending
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.True);
 
                 _notifyClientMock.Verify(c => c.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Sms), Times.Once);
                 _notifyClientMock.Verify(c => c.SendSmsAsync(

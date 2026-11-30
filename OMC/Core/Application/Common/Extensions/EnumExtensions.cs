@@ -61,7 +61,8 @@ namespace Common.Extensions
         {
             return processingStatus switch
             {
-                ProcessingStatus.Success => LogLevel.Information,
+                ProcessingStatus.Success or
+                ProcessingStatus.Sent => LogLevel.Information,
 
                 ProcessingStatus.Skipped or
                 ProcessingStatus.Aborted => LogLevel.Warning,

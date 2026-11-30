@@ -244,7 +244,7 @@ namespace WebQueries.Print
             // successful contactmoment now would record a contact that never happened, and deleting the
             // object now would destroy the only copy of what to retry. Both wait for the delivery receipt
             // (see HandleDeliveryCallbackAsync).
-            return HttpRequestResponse.Success(
+            return HttpRequestResponse.Sent(
                 "Precompiled letter accepted by Notify NL. The contactmoment and object cleanup follow its delivery callback.");
         }
 

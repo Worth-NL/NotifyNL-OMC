@@ -90,7 +90,7 @@ Zie [Eindpunten](../api-referentie/endpoints.md) voor volledige eindpuntdocument
 Maak een nieuwe zaak aan in je ZGW-omgeving gekoppeld aan een burger met een e-mailadres dat geregistreerd staat in je NotifyNL-team of gastlijst. Als het OMC is geabonneerd op events (Stap 4) en de callback is geconfigureerd (Stap 5), zou je het volgende moeten zien:
 
 1. Een notificatie-event verschijnt in Open Notificaties gericht aan het OMC
-2. Het OMC geeft een `200 OK` (of `202 Accepted`) terug aan Open Notificaties
+2. Het OMC geeft een `201 Created` terug aan Open Notificaties: de notificatie is aan NotifyNL gegeven
 3. De notificatie verschijnt in de NotifyNL-beheerportal onder API-activiteit
 
 ---

@@ -269,6 +269,7 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.False);  // A drop is not a send: answered with 202 (#277)
                 Assert.That(result.JsonResponse, Does.Contain("Dropped"));
                 Assert.That(result.JsonResponse, Does.Contain("message text"));
             });
@@ -389,6 +390,7 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.False);  // Nothing new: answered with 202 (#277)
                 Assert.That(result.JsonResponse, Does.Contain("Already sent"));
 
                 this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
@@ -529,6 +531,7 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.True);   // Answered with 201 (#277)
                 Assert.That(result.JsonResponse, Does.Contain("Digitale post"));
 
                 this._mockedNotifyClient.Verify(mock => mock.SendEmailAsync(
@@ -617,6 +620,7 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True);
+                Assert.That(result.IsSent, Is.True);   // Answered with 201 (#277)
 
                 this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
                     TestBsn, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -752,6 +756,7 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.Multiple(() =>
             {
                 Assert.That(result.IsSuccess, Is.True, result.JsonResponse);  // Nothing for Open Notificaties to deliver again
+                Assert.That(result.IsSent, Is.False);  // Nothing handed to Notify NL: answered with 202 (#277)
 
                 this._mockedNotifyClient.Verify(mock => mock.SendMessageBoxNotificationAsync(
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),

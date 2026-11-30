@@ -141,9 +141,13 @@
     <value>It was not possible to determine what to do with the received notification.</value>
     <comment>HTTP Status Code = 206</comment>
   </data>
+  <data name="Processing_SUCCESS_Scenario_NotificationAlreadySent" xml:space="preserve">
+    <value>The notification has been successfully processed; it had already been sent to Notify NL, so it was not sent again.</value>
+    <comment>HTTP Status Code = 202</comment>
+  </data>
   <data name="Processing_SUCCESS_Scenario_NotificationSent" xml:space="preserve">
     <value>The notification has been successfully processed and sent to Notify NL.</value>
-    <comment>HTTP Status Code = 202 or 206</comment>
+    <comment>HTTP Status Code = 201</comment>
   </data>
   <data name="Swagger_UI_Authentication_Description" xml:space="preserve">
     <value>Insert received JWT token here</value>

@@ -86,8 +86,10 @@ namespace EventsHandler.Controllers
         // Swagger UI
         [SwaggerRequestExample(typeof(NotificationEvent),
             typeof(NotificationEventExample))] // NOTE: Documentation of expected JSON schema with sample and valid payload values
-        [ProducesResponseType(StatusCodes.Status202Accepted,
+        [ProducesResponseType(StatusCodes.Status201Created,
             Type = typeof(BaseStandardResponseBody))] // REASON: The notification was sent to "Notify NL" Web API service
+        [ProducesResponseType(StatusCodes.Status202Accepted,
+            Type = typeof(BaseStandardResponseBody))] // REASON: The notification was processed, but nothing new was sent (e.g. sent before, or a Bericht that needs no action)
         [ProducesResponseType(StatusCodes.Status206PartialContent,
             Type =
                 typeof(BaseEnhancedStandardResponseBody))] // REASON: Test ping notification was received, serialization failed

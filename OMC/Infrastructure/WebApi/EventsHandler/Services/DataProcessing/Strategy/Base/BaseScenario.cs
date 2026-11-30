@@ -233,6 +233,8 @@ namespace EventsHandler.Services.DataProcessing.Strategy.Base
             }
 
             // Sending notifications (default behavior of the most scenarios/strategies)
+            bool isSent = false;  // Stays false when every package had already been sent before (#247)
+
             foreach (NotifyData data in notifyData)
             {
                 string channelStage = data.NotificationMethod switch
@@ -257,6 +259,13 @@ namespace EventsHandler.Services.DataProcessing.Strategy.Base
                     return ProcessingDataResponse.Failure(response.Error);
                 }
 
+                if (!response.IsSent)
+                {
+                    continue;  // Sent before: its own trace step was already emitted by the check
+                }
+
+                isSent = true;
+
                 // Not "ok" — handing off to "Notify NL" only means it's queued, not delivered.
                 // The real outcome arrives later via the /Confirm callback (see
                 // NotifyCallbackResponder), correlated back to this same trace through the
@@ -265,7 +274,7 @@ namespace EventsHandler.Services.DataProcessing.Strategy.Base
                 TraceContext.Emit(channelStage, "pending", $"sent using template {data.TemplateId}, awaiting delivery confirmation");
             }
 
-            return ProcessingDataResponse.Success();
+            return ProcessingDataResponse.Success(isSent);
         }
         #endregion
 

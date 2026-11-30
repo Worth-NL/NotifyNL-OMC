@@ -94,7 +94,7 @@ Is het bericht wel MOBB-geschikt:
 
 Het directe antwoord van NotifyNL zegt alleen of NotifyNL de verzending heeft aangenomen; of het bericht in de Berichtenbox aankomt, blijkt pas minuten later uit de afleverstatus-callback. Neemt NotifyNL de verzending niet aan (5xx, 429, 401, 400), dan staat er niets in de queue van NotifyNL en is het bericht nooit bij Logius geweest. Het OMC valt dan **niet** terug op e-mail of brief, maar geeft een fout terug, zodat Open Notificaties het CloudEvent opnieuw aflevert, net als bij de andere scenario's. De controle uit [Nooit twee keer versturen](#nooit-twee-keer-versturen) maakt dat veilig. Er wordt geen contactmoment aangemaakt.
 
-Wordt de verzending geaccepteerd, dan wacht het OMC op de asynchrone afleverstatus-callback van NotifyNL voordat een contactmoment wordt geregistreerd.
+Wordt de verzending geaccepteerd, dan antwoordt het OMC Open Notificaties met `201 Created` en wacht het op de asynchrone afleverstatus-callback van NotifyNL voordat een contactmoment wordt geregistreerd. Dat geldt ook voor de e-mail of brief van de terugvalketen. Verstuurt het OMC niets nieuws (een event-type dat geen actie vraagt, een verworpen bericht, een bericht dat al verstuurd was, of een onbruikbare bijlage waarvoor een mislukt klantcontact is geregistreerd), dan is het antwoord `202 Accepted`.
 
 ---
 

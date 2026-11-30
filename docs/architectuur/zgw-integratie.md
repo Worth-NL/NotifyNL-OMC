@@ -52,7 +52,7 @@ sequenceDiagram
     NL-->>OMC: 201 Created
     OMC->>CM: POST /contactmomenten (afleverrecord)
     CM-->>OMC: 201 Created
-    OMC-->>ON: 200 OK
+    OMC-->>ON: 201 Created
 ```
 
 ---

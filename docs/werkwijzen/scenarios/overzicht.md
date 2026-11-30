@@ -88,4 +88,4 @@ Placeholders volgen de naamgevingsconventie `((object.veldnaam))`, waarbij de ve
 
 ## Niet-geïmplementeerd scenario
 
-Als het OMC een event ontvangt waarvoor geen scenario overeenkomt (bijv. een onbekend kanaal, niet-ondersteunde resource of zaaktype niet op de whitelist), reageert het met `200 OK` en logt het de reden voor het overslaan. Dit voorkomt dat Open Notificaties het event herhaaldelijk opnieuw levert.
+Als het OMC een event ontvangt waarvoor geen scenario overeenkomt (bijv. een onbekend kanaal, niet-ondersteunde resource of zaaktype niet op de whitelist), reageert het met `206 Partial Content` en logt het de reden voor het overslaan. Dit voorkomt dat Open Notificaties het event herhaaldelijk opnieuw levert.

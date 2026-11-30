@@ -140,7 +140,8 @@ De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen cal
 
 | Situatie | Statuscode | Herlevering door Open Notificaties |
 |---|---|---|
-| Alle controles geslaagd | `202 Accepted` | Nee |
+| Alle controles geslaagd, en minstens één eigenaar nu aan NotifyNL gegeven | `201 Created` | Nee |
+| Alle controles geslaagd, maar niemand nu aan NotifyNL gegeven (al eerder verstuurd, of elke verzending mislukt) | `202 Accepted` | Nee |
 | Open Product niet geconfigureerd (`ZGW_ENDPOINT_OPENPRODUCTEN` leeg) | `206 Partial Content` | Nee |
 | Product bestaat niet meer (404 bij Open Product) | `206 Partial Content` | Nee |
 | Producttype niet op de whitelist | `206 Partial Content` | Nee |
@@ -151,9 +152,9 @@ De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen cal
 | Open Product of OpenKlant onbereikbaar of foutief tijdens fase 1 | `412 Precondition Failed` | Ja |
 | `resourceUrl` staat niet op de host van `ZGW_ENDPOINT_OPENPRODUCTEN` | `412 Precondition Failed` | Ja |
 | `NOTIFY_TEMPLATEID_EMAIL_PRODUCTCREATED` ontbreekt voor een product dat verstuurd zou worden | `412 Precondition Failed` | Ja |
-| Verzending of registratie mislukt in fase 2 | `202 Accepted` | Nee — vastgelegd als mislukt contactmoment |
+| Verzending of registratie mislukt in fase 2 | `201` of `202`, zoals hierboven | Nee — vastgelegd als mislukt contactmoment |
 
-De laatste regel is de belangrijkste: **een eigenaar zonder e-mailadres, of een verzending die NotifyNL weigert, levert nog steeds een `202` op.** Heeft een product drie eigenaren die alle drie een partij hebben maar geen van drieën een e-mailadres, dan is dat een `202` met drie mislukte contactmomenten.
+De laatste regel is de belangrijkste: **een eigenaar zonder e-mailadres, of een verzending die NotifyNL weigert, levert nooit een fout op.** Heeft een product drie eigenaren die alle drie een partij hebben maar geen van drieën een e-mailadres, dan is dat een `202` met drie mislukte contactmomenten. Kreeg één van de drie de e-mail wel, dan is het een `201`.
 
 ---
 

@@ -320,7 +320,7 @@ namespace WebQueries.MOBB
             _logger.LogInformation("Message {MessageId}: MOBB send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
             TraceContext.Emit("berichtenbox", "ok", "accepted by Notify NL");
 
-            return HttpRequestResponse.Success(
+            return HttpRequestResponse.Sent(
                 $"Message forwarded to MOBB. UUID: {messageUuid}, Documents: {notifyAttachments.Count}");
         }
 
@@ -415,7 +415,7 @@ namespace WebQueries.MOBB
             _logger.LogInformation("Message {MessageId}: digitale-post (email) send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
             TraceContext.Emit("notify-email", "ok", "digitale post accepted by Notify NL");
 
-            return HttpRequestResponse.Success("Digitale post (email) notification sent.");
+            return HttpRequestResponse.Sent("Digitale post (email) notification sent.");
         }
 
         /// <summary>
@@ -564,7 +564,7 @@ namespace WebQueries.MOBB
             _logger.LogInformation("Message {MessageId}: letter send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
             TraceContext.Emit("notify-post", "ok", "letter accepted by Notify NL");
 
-            return HttpRequestResponse.Success($"Letter notification sent. Attachments: {attachmentContents.Count}");
+            return HttpRequestResponse.Sent($"Letter notification sent. Attachments: {attachmentContents.Count}");
         }
 
         /// <summary>

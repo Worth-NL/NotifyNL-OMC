@@ -142,6 +142,11 @@ namespace EventsHandler.Services.Responding
         {
             return result.Status switch
             {
+                // Handed something on, e.g. to "Notify NL": created, like a klantcontact on /Notify/Confirm
+                ProcessingStatus.Sent
+                    => new ProcessingSent(result).AsResult_201(),
+
+                // Processed, but nothing new was sent (e.g. a Bericht that needs no action, or sent before)
                 ProcessingStatus.Success
                     => new ProcessingSucceeded(result).AsResult_202(),
 

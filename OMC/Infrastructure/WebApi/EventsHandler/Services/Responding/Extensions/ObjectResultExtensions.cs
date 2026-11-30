@@ -11,6 +11,20 @@ namespace EventsHandler.Services.Responding.Extensions
     /// </summary>
     internal static class ObjectResultExtensions
     {
+        #region HTTP Status Code 201
+        /// <summary>
+        /// Creates <see cref="HttpStatusCode.Created"/> object result.
+        /// </summary>
+        /// <param name="response">The specific custom response to be passed into <see cref="IActionResult"/>.</param>
+        internal static ObjectResult AsResult_201(this BaseStandardResponseBody response)
+        {
+            return new ObjectResult(response)
+            {
+                StatusCode = StatusCodes.Status201Created
+            };
+        }
+        #endregion
+
         #region HTTP Status Code 202
         /// <summary>
         /// Creates <see cref="HttpStatusCode.Accepted"/> object result.
