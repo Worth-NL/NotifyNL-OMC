@@ -304,7 +304,7 @@ Stel alle PostGuard-variabelen in op `-` als de integratie niet wordt gebruikt.
 
 ## Dashboard
 
-Het statusdashboard (`/status`, `/status/flow`) en zijn API's, inclusief de live trace-stream, draaien zonder authenticatie. Daarom staan ze standaard **uit**: zet `DASHBOARD_ENABLED` op `true` om ze te serveren; staat het uit, dan geven die paden `404`. De Docker-image bevat het dashboard alleen als hij gebouwd is met `--build-arg BUILD_DASHBOARD=true`.
+Het statusdashboard (`/status`, `/status/flow`) en zijn API's, inclusief de live trace-stream, draaien zonder authenticatie. Daarom staan ze standaard **uit**: zet `DASHBOARD_ENABLED` op `true` om ze te serveren; staat het uit, dan geven die paden `404`. Elke Docker-image bevat het dashboard; `DASHBOARD_ENABLED` is de enige schakelaar.
 
 | Variabele | Vereist | Beschrijving |
 |---|---|---|
