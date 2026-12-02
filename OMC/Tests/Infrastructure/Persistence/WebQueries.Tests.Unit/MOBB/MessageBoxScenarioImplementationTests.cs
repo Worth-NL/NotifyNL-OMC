@@ -399,6 +399,38 @@ namespace WebQueries.Tests.Unit.MOBB
         }
 
         [Test]
+        public async Task ProcessCloudEventAsync_MobbAlreadySent_AttachmentDeletedSince_ReportsItAsSent_WithoutFetchingOrRegistering()
+        {
+            // Arrange: delivered again after the Bericht went out, and its document is gone by now
+            Guid documentUuid = Guid.NewGuid();
+            SetUpVtbMessage(BuildVtbMessage(attachments: [BuildAttachment(documentUuid)]));
+            SetUpPartyData(BuildPartyData());
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), It.IsAny<NotifyMethods>()))
+                .ReturnsAsync(NotifyLookupResponse.Found("44444444-4444-4444-4444-444444444444", "delivered"));
+
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(documentUuid))
+                .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent(s_messageUuid));
+
+            // Assert: the earlier send stands; no failed klantcontact for a Bericht the citizen did get
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                Assert.That(result.JsonResponse, Does.Contain("Already sent"));
+
+                this._mockedQueryContext.Verify(mock => mock.GetDocumentAsync(It.IsAny<Guid>()), Times.Never);
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>(), It.IsAny<string>(), It.IsAny<string[]>()), Times.Never);
+            });
+        }
+
+        [Test]
         public async Task ProcessCloudEventAsync_LookupFails_DoesNotSendBlindly()
         {
             // Arrange
@@ -762,8 +794,11 @@ namespace WebQueries.Tests.Unit.MOBB
                     It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<IEnumerable<Attachment>>(), It.IsAny<string>()), Times.Never);
 
+                // The fixed id lets a redelivered CloudEvent find this klantcontact instead of writing a second one
                 mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
-                    It.Is<MessageBoxNotifyReference>(reference => reference.MessageId == s_messageUuid && reference.Mobb),
+                    It.Is<MessageBoxNotifyReference>(reference =>
+                        reference.MessageId == s_messageUuid && reference.Mobb &&
+                        reference.NotifyNotificationId == MessageBoxNotifyReference.NotSentNotificationId),
                     NotifyMethods.Mobb,
                     It.IsAny<string>(),
                     It.Is<string[]>(messages =>

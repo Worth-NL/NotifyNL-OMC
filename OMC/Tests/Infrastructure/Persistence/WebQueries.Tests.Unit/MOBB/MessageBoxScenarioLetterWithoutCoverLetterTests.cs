@@ -381,6 +381,35 @@ namespace WebQueries.Tests.Unit.MOBB
         }
 
         [Test]
+        public async Task ProcessCloudEventAsync_AlreadySent_AttachmentGoneSince_RegistersNoFailedKlantcontact()
+        {
+            // Arrange: delivered again after the letter went out, and its document is gone by now
+            SetUpBericht(s_firstDocument);
+            this._mockedNotifyClient
+                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Letter))
+                .ReturnsAsync(NotifyLookupResponse.Found("44444444-4444-4444-4444-444444444444", "received"));
+            this._mockedQueryContext
+                .Setup(mock => mock.GetDocumentAsync(s_firstDocument))
+                .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
+
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry();
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert: the letter that went out stands
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                Assert.That(result.JsonResponse, Does.Contain("Already sent"));
+
+                this._mockedQueryContext.Verify(mock => mock.GetDocumentAsync(It.IsAny<Guid>()), Times.Never);
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>(), It.IsAny<string>(), It.IsAny<string[]>()), Times.Never);
+            });
+        }
+
+        [Test]
         public async Task ProcessCloudEventAsync_RejectedByNotify_ReturnsFailure()
         {
             // Arrange

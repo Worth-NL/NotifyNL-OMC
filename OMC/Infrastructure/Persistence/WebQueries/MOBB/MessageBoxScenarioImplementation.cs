@@ -262,7 +262,20 @@ namespace WebQueries.MOBB
             // Step 9: Append hardcoded postfix to the message text
             string modifiedMessageText = $"{messageData.MessageText}{HardcodedMessagePostfix}";
 
-            // Step 10: Fetch attachments (maximum 2) as SingularInformationObject
+            // Step 10: Build the reference (compressed & encoded CloudEvent + extras) and check it was not sent before
+            //
+            // NOTE: Before the attachments: a CloudEvent delivered again after the Bericht went out must not fail, or
+            //       register a failed klantcontact, because an attachment was deleted or is unreachable since.
+            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: true);
+
+            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
+
+            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Mobb, messageUuid, "berichtenbox") is { } alreadyHandled)
+            {
+                return alreadyHandled;
+            }
+
+            // Step 11: Fetch attachments (maximum 2) as SingularInformationObject
             //
             // NOTE: A Bericht never goes out without its attachments (#271). One that may pass throws, so Open
             //       Notificaties delivers the CloudEvent again; one that a retry will not bring back registers a
@@ -277,7 +290,7 @@ namespace WebQueries.MOBB
                 return await RegisterNotSentAsync(messageUuid, partyId, messageData, NotifyMethods.Mobb, wasGefaaldeNotificatie: false, exception);
             }
 
-            // Step 11: Build the request payload for NotifyNL/MOBB
+            // Step 12: Build the request payload for NotifyNL/MOBB
             var notifyAttachments = documents
                 .Select(document => new Attachment { file = document.Content, filename = document.Filename })
                 .ToList();
@@ -286,16 +299,7 @@ namespace WebQueries.MOBB
             // GovukNotify client's own (now-relaxed) validation.
             _logger.LogDebug("Message {MessageId}: {Count} attachment(s) collected.", messageUuid, notifyAttachments.Count);
 
-            // Step 12: Build the reference (compressed & encoded CloudEvent + extras) and send via the MessageBox proxy
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: true);
-
-            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
-
-            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Mobb, messageUuid, "berichtenbox") is { } alreadyHandled)
-            {
-                return alreadyHandled;
-            }
-
+            // Step 13: Send via the MessageBox proxy
             NotifySendResponse sendResponse = await notifyClient.SendMessageBoxNotificationAsync(
                 recipientBsn,
                 modifiedMessageText,
@@ -442,6 +446,13 @@ namespace WebQueries.MOBB
         /// team before relying on this in production.
         /// </para>
         /// </remarks>
+        /// <param name="cloudEvent">The CloudEvent; only its metadata goes into the reference, never its "data".</param>
+        /// <param name="messageUuid">The UUID of the VTB message (Bericht).</param>
+        /// <param name="partyId">The resolved OpenKlant party GUID.</param>
+        /// <param name="recipientBsn">The recipient's BSN, for the BRP address of the letter.</param>
+        /// <param name="messageData">The Bericht itself.</param>
+        /// <param name="queryContext">The query context, for the Bericht's attachments.</param>
+        /// <param name="wasGefaaldeNotificatie">Whether a failed e-mail came before this letter.</param>
         /// <param name="isRedelivered">
         ///   Whether a failure returned from here makes the trigger come again; see <see cref="SendDigitalePostFallbackAsync"/>.
         /// </param>
@@ -520,6 +531,17 @@ namespace WebQueries.MOBB
             // The address itself is never traced - BRP data stays in memory only.
             TraceContext.Emit("brpadres", "ok", "usable address");
 
+            // NOTE: Before the attachments, as for the Berichtenbox: a letter that already went out is not failed, or
+            //       registered as not sent, because an attachment was deleted or is unreachable since.
+            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
+
+            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
+
+            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Letter, messageUuid, "notify-post") is { } alreadyHandled)
+            {
+                return alreadyHandled;
+            }
+
             // Reuse the same attachment-fetching helper the MOBB send path uses (Step 10); a letter can
             // carry the same base64 file content, just without the {file, filename} shape MOBB uses.
             //
@@ -541,15 +563,6 @@ namespace WebQueries.MOBB
                 .ToList();
 
             Dictionary<string, object> personalization = GetLetterPersonalization(adressering.Value, messageData, wasGefaaldeNotificatie);
-
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
-
-            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
-
-            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Letter, messageUuid, "notify-post") is { } alreadyHandled)
-            {
-                return alreadyHandled;
-            }
 
             NotifySendResponse sendResponse = await notifyClient.SendLetterAsync(
                 _configuration.Notify.TemplateId.MessageBoxLetter().ToString(),
@@ -623,6 +636,16 @@ namespace WebQueries.MOBB
 
             TraceContext.Emit("brp", "ok", $"not called ({ConfigExtensions.MessageBoxLetterWithoutCoverLetter}): the address comes from the PDF");
 
+            // NOTE: Checked before the attachments, like the template letter - see SendLetterFallbackAsync
+            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
+
+            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
+
+            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Letter, messageUuid, "notify-post") is { } alreadyHandled)
+            {
+                return alreadyHandled;
+            }
+
             // NOTE: Never without its attachments (#271): handled like the template letter - see SendLetterFallbackAsync
             List<SingularInformationObject> documents;
             try
@@ -632,15 +655,6 @@ namespace WebQueries.MOBB
             catch (AttachmentUnavailableException exception) when (isRedelivered && exception.IsPermanent)
             {
                 return await RegisterNotSentAsync(messageUuid, partyId, messageData, NotifyMethods.Letter, wasGefaaldeNotificatie, exception);
-            }
-
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
-
-            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
-
-            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Letter, messageUuid, "notify-post") is { } alreadyHandled)
-            {
-                return alreadyHandled;
             }
 
             // The Documenten API hands back Base64; the precompiled letter takes the raw bytes, like the printstraat
@@ -736,7 +750,11 @@ namespace WebQueries.MOBB
                 PartyId = partyId,
                 Mobb = mobb,
                 WasGefaaldeNotificatie = wasGefaaldeNotificatie,
-                MessageTypeUri = messageData.MessageTypeUri
+                MessageTypeUri = messageData.MessageTypeUri,
+
+                // Nothing reached "Notify NL", so there is no id of its own: a fixed one lets a redelivered CloudEvent
+                // find this klantcontact and complete it, instead of writing a second one
+                NotifyNotificationId = MessageBoxNotifyReference.NotSentNotificationId
             };
 
             // Resolved lazily, like BRP: only this rare path needs it
