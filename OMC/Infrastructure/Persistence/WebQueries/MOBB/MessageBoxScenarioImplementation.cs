@@ -846,12 +846,8 @@ namespace WebQueries.MOBB
         /// </remarks>
         public async Task<HttpRequestResponse> HandleDeliveryFailureAsync(MessageBoxNotifyReference reference, NotifyMethods failedChannel)
         {
-            // codeql[cs/exposure-of-sensitive-information]: false positive - CodeQL's heuristic treats
-            // NotifyMethods.Email as a sensitive-data source purely because of its "Email" name.
-            // failedChannel is a channel discriminator (Mobb/Email/Letter), never an actual e-mail
-            // address, so nothing PII-bearing is written to the log here.
             _logger.LogWarning("Message {MessageId}: delivery-receipt callback reported FAILURE for channel {FailedChannel}.",
-                reference.MessageId, failedChannel);
+                reference.MessageId, ChannelName(failedChannel));
 
             if (failedChannel == NotifyMethods.Letter)
             {
@@ -866,13 +862,11 @@ namespace WebQueries.MOBB
 
             if (failedChannel != NotifyMethods.Mobb && failedChannel != NotifyMethods.Email)
             {
-                // codeql[cs/exposure-of-sensitive-information]: false positive - see the identical
-                // suppression above; failedChannel is never an actual e-mail address.
                 _logger.LogWarning(
                     "Message {MessageId}: delivery-failure callback reported an unrecognized/unsupported channel ('{FailedChannel}'); no fallback attempted.",
-                    reference.MessageId, failedChannel);
+                    reference.MessageId, ChannelName(failedChannel));
                 return HttpRequestResponse.Failure(
-                    $"Delivery failure callback reported an unrecognized/unsupported channel ('{failedChannel}') for a MOBB Bericht; no fallback was attempted.");
+                    $"Delivery failure callback reported an unrecognized/unsupported channel ('{ChannelName(failedChannel)}') for a MOBB Bericht; no fallback was attempted.");
             }
 
             IQueryContext queryContext;
@@ -935,6 +929,25 @@ namespace WebQueries.MOBB
 
             return (queryContext, messageData, recipientBsn, partyData);
         }
+
+        /// <summary>
+        /// The name of a channel, for the logs.
+        /// </summary>
+        /// <remarks>
+        ///   A fixed name per channel instead of the <see cref="NotifyMethods"/> value itself: CodeQL takes anything
+        ///   that comes from <see cref="NotifyMethods.Email"/> for an e-mail address, by its name alone, and reports
+        ///   logging it as an exposure of private information. A channel is never an address, and the default
+        ///   CodeQL setup of this repository does not honour suppression comments.
+        /// </remarks>
+        private static string ChannelName(NotifyMethods channel) => channel switch
+        {
+            NotifyMethods.Mobb => "Mobb",
+            NotifyMethods.Email => "E-mail",
+            NotifyMethods.Letter => "Letter",
+            NotifyMethods.Sms => "Sms",
+            NotifyMethods.None => "None",
+            _ => "Unknown"
+        };
 
         /// <inheritdoc cref="IMessageBoxScenario.GetMessageAsync(Guid)"/>
         public async Task<VtbMessage> GetMessageAsync(Guid messageUuid)
