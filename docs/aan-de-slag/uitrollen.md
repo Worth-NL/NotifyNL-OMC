@@ -36,4 +36,6 @@ docker build -f OMC/Infrastructure/WebApi/EventsHandler/Dockerfile --force-rm -t
 
 > De `--force-rm` vlag en het opgeven van het Dockerfile-pad vanuit de repository-root zijn beide vereist om een Docker cache key-fout te vermijden.
 
+Elke image bevat het statusdashboard (`/status`, `/status/flow`). Het wordt alleen geserveerd met `DASHBOARD_ENABLED=true`; zie [Omgevingsvariabelen](../configuratie/omgevingsvariabelen.md#dashboard). Tot en met OMC 2.4.1 moest de image daarvoor ook gebouwd worden met `--build-arg BUILD_DASHBOARD=true`; dat build-argument bestaat niet meer.
+
 Na het bouwen van de image, ga verder met [Stap 3](stap-3-uitrollen-en-testen.md) om de container te configureren en te starten.

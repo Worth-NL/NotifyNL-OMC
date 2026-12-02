@@ -9,6 +9,10 @@ In production this app is **not** run as its own server. It's statically exporte
 straight into the API's own image (`wwwroot/`), which serves them via `UseStaticFiles()`. One
 container, one deployment — exactly what's already shipped today, just with a richer dashboard.
 
+Every image contains the dashboard, but the API only serves it (and its APIs) when
+`DASHBOARD_ENABLED=true`; otherwise `/status`, `/status/flow` and their APIs answer 404. They have
+no authentication, so leave it off unless an environment needs it.
+
 ## Node.js/npm — only required if you want the status page to work locally
 
 **Not required for OMC/API development in general.** The API builds, runs, and debugs completely
