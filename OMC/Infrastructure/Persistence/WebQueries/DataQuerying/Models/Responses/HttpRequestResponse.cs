@@ -40,13 +40,20 @@ namespace WebQueries.DataQuerying.Models.Responses
         public HttpStatusCode? StatusCode { get; }
 
         /// <summary>
+        /// Whether a scenario handed something on, e.g. a notification to "Notify NL", rather than finishing without
+        /// sending anything new. Decides between answering Open Notificaties with 201 and 202 (#277).
+        /// </summary>
+        public bool IsSent { get; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="HttpRequestResponse"/> struct.
         /// </summary>
-        private HttpRequestResponse(bool isSuccess, string jsonResponse, HttpStatusCode? statusCode)
+        private HttpRequestResponse(bool isSuccess, string jsonResponse, HttpStatusCode? statusCode, bool isSent = false)
         {
             this.IsSuccess = isSuccess;
             this.JsonResponse = jsonResponse;
             this.StatusCode = statusCode;
+            this.IsSent = isSent;
         }
 
         /// <summary>
@@ -54,6 +61,12 @@ namespace WebQueries.DataQuerying.Models.Responses
         /// </summary>
         public static HttpRequestResponse Success(string jsonResponse, HttpStatusCode? statusCode = null)
             => new(true, jsonResponse, statusCode);
+
+        /// <summary>
+        /// Success result of a scenario that handed something on, e.g. a notification to "Notify NL".
+        /// </summary>
+        public static HttpRequestResponse Sent(string jsonResponse)
+            => new(true, jsonResponse, statusCode: null, isSent: true);
 
         /// <summary>
         /// Failure result.

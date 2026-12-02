@@ -329,6 +329,7 @@ namespace WebQueries.Tests.Unit.Print
             Assert.Multiple(() =>
             {
                 Assert.That(actualResult.IsSuccess, Is.True);
+                Assert.That(actualResult.IsSent, Is.True);  // Answered with 201 (#277)
 
                 // The PDF is forwarded as raw bytes, decoded from the Base64 the Documenten API hands back.
                 this._mockedNotifyClient.Verify(
@@ -630,6 +631,7 @@ namespace WebQueries.Tests.Unit.Print
             Assert.Multiple(() =>
             {
                 Assert.That(actualResult.IsSuccess, Is.True);
+                Assert.That(actualResult.IsSent, Is.False);  // Nothing new: answered with 202 (#277)
                 Assert.That(actualResult.JsonResponse, Does.Contain("Already sent"));
 
                 this._mockedNotifyClient.Verify(

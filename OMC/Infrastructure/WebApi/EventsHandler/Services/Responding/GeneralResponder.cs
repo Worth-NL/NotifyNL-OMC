@@ -213,6 +213,9 @@ namespace EventsHandler.Services.Responding
         {
             return result.Status switch
             {
+                // HttpStatus Code: 201 Created
+                ProcessingStatus.Sent => new ProcessingSent(result).AsResult_201(),
+
                 // HttpStatus Code: 202 Accepted
                 ProcessingStatus.Success => new ProcessingSucceeded(result).AsResult_202(),
 

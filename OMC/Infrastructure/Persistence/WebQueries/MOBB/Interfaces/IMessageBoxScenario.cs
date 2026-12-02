@@ -2,6 +2,7 @@ using System.Text.Json;
 using WebQueries.DataQuerying.Models.Responses;
 using WebQueries.MOBB.Models;
 using ZgwModels.Enums;
+using ZgwModels.Mapping.Models.POCOs.OpenVtb;
 
 namespace WebQueries.MOBB.Interfaces
 {
@@ -31,5 +32,16 @@ namespace WebQueries.MOBB.Interfaces
         /// <param name="failedChannel">Which channel (as reported by the callback itself) just failed.</param>
         /// <returns>An HTTP response wrapper indicating whether a fallback send was attempted/succeeded.</returns>
         Task<HttpRequestResponse> HandleDeliveryFailureAsync(MessageBoxNotifyReference reference, NotifyMethods failedChannel);
+
+        /// <summary>
+        /// Fetches the Bericht from "Open VTB" again, for the klantcontact of a Bericht delivered to the Berichtenbox.
+        /// </summary>
+        /// <remarks>
+        ///   "Notify NL" does not keep the content of a Berichtenbox message, so its delivery receipt cannot give the
+        ///   klantcontact the Bericht's subject and text (#280).
+        /// </remarks>
+        /// <param name="messageUuid">The UUID of the VTB message (Bericht), from the reference.</param>
+        /// <returns>The Bericht.</returns>
+        Task<VtbMessage> GetMessageAsync(Guid messageUuid);
     }
 }

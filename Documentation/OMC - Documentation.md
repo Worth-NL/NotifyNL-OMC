@@ -528,21 +528,6 @@ but `environment variables` are easier to be adjusted by the end users of **OMC*
       "CodeObjectType": "zaak",
       "CodeRegister": "open-zaak",
       "CodeObjectTypeId": "uuid"
-    },
-
-    // User communication: Messages to be put into register exposed to citizens
-    "UxMessages": {
-      "SMS_Success_Subject": "Notificatie verzonden",
-      "SMS_Success_Body": "SMS notificatie succesvol verzonden.",
-
-      "SMS_Failure_Subject": "We konden uw notificatie niet afleveren.",
-      "SMS_Failure_Body": "Het afleveren van een SMS bericht is niet gelukt. Controleer het telefoonnumer in uw profiel.",
-
-      "Email_Success_Subject": "Notificatie verzonden",
-      "Email_Success_Body": "E-mail notificatie succesvol verzonden.",
-
-      "Email_Failure_Subject": "We konden uw notificatie niet afleveren.",
-      "Email_Failure_Body": "Het afleveren van een email bericht is niet gelukt. Controleer het emailadres in uw profiel."
     }
   },
   "AllowedHosts": "*"
@@ -725,13 +710,13 @@ If it is existing:
 
 2. Pick which configuration should be overriden.
 
-Let's say the following "SMS_Success_Subject" configuration from `appsettings.json` needs to be overriden:
+Let's say the following "CodeObjectType" configuration from `appsettings.json` needs to be overriden:
 
 ```JSON
 {
   "Variables": {
-    "UxMessages": {
-      "SMS_Success_Subject": "Notificatie verzonden"
+    "OpenKlant": {
+      "CodeObjectType": "zaak"
     }
   }
 }
@@ -741,15 +726,15 @@ Let's say the following "SMS_Success_Subject" configuration from `appsettings.js
 
    3.1. **Flattening** the _JSON schema structure_ to reduce the nesting:
 
-   > Variables:UxMessages:SMS_Success_Subject
+   > Variables:OpenKlant:CodeObjectType
 
    3.2. **Replacing** all special characters (`:`, `.`) by `_` underscore:
 
-   > Variables_UxMessages_SMS_Success_Subject
+   > Variables_OpenKlant_CodeObjectType
 
    3.3. **Capitalizing** all remaining characters, using "upper case" convention:
 
-   > VARIABLES_UXMESSAGES_SMS_SUCCESS_SUBJECT
+   > VARIABLES_OPENKLANT_CODEOBJECTTYPE
 
    > **NOTE:** You can also use text editor such as **Notepad++** for this task. There are even online converters available (e.g., https://convertcase.net/).
 

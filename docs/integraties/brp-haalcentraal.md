@@ -1,20 +1,24 @@
 # BRP / Haal Centraal
 
-Het OMC kan optioneel integreren met de BRP (Basisregistratie Personen) via de Haal Centraal API om aanvullende persoonsgegevens op te halen voor notificatietemplate-verrijking.
+Het OMC kan optioneel integreren met de BRP (Basisregistratie Personen) via de Haal Centraal BRP Personen API (v2.0). Het OMC gebruikt BRP uitsluitend voor het postadres van de brief-terugval in het [Berichtenbox/MOBB-scenario](../werkwijzen/scenarios/berichtenbox-mobb.md#brief). Alle andere scenario's halen naam- en contactgegevens uit OpenKlant.
 
 ---
 
 ## Opgehaalde BRP-gegevens
 
-Als de BRP-integratie is ingeschakeld, haalt het OMC de volgende gegevens op:
+Het OMC raadpleegt BRP met het BSN van de ontvanger (`POST {BRP_BASEURL}/brp/personen`, type `RaadpleegMetBurgerservicenummer`) en vraagt de velden `burgerservicenummer`, `naam`, `adressering` en `geslacht` op. Het autorisatieprofiel bij de BRP-aanbieder moet deze velden op BSN toestaan.
 
-| Gegeven | ZGW-veld | Template-placeholder |
-|---|---|---|
-| Voornaam | `voornamen` | `((klant.voornaam))` |
-| Tussenvoegsel | `voorvoegselGeslachtsnaam` | `((klant.voorvoegselAchternaam))` |
-| Achternaam | `geslachtsnaam` | `((klant.achternaam))` |
+Uit het antwoord gebruikt het OMC:
 
-> Zonder BRP-integratie haalt het OMC contactgegevens op via OpenKlant. BRP biedt aanvullende naamgegevens wanneer die niet beschikbaar zijn in OpenKlant.
+| BRP-gegeven | Brief-personalisatie |
+|---|---|
+| `adressering.aanschrijfwijze.naam` (of `aanhef`/`gebruikInLopendeTekst` als terugval) | `address_line_1` |
+| `adressering.adresregel1` | `address_line_2` |
+| `adressering.adresregel2` | `address_line_3` |
+| `adressering.adresregel3` (alleen als BRP deze levert) | `address_line_4` |
+| `adressering.land.omschrijving` (alleen als BRP deze levert) | `address_line_4` óf `address_line_5` |
+
+> BRP wordt pas aangeroepen als de brief-terugval daadwerkelijk bereikt wordt. Levert BRP geen `adresregel1`, dan kan er geen brief verstuurd worden en stopt de keten.
 
 ---
 
@@ -26,7 +30,7 @@ Als de BRP-integratie is ingeschakeld, haalt het OMC de volgende gegevens op:
 
 ## Testadres in plaats van BRP
 
-In een testomgeving zonder BRP-koppeling kan de Berichtenbox-brief toch verstuurd worden: zet `BRP_GEBRUIK_TESTADRES` op `true` (standaard `false`). Het OMC roept BRP dan niet aan en gebruikt het adres van Worth Systems ("Worth Systems t.a.v. OMC-test", Laan van Vredenoord 11, 2289 DA Rijswijk), zodat de brief tot en met de (test)printstraat gaat. Bij het opstarten en bij elke brief komt er een waarschuwing in de log, en het dashboard toont het als niet ok. Wordt geweigerd in productie: staat `ASPNETCORE_ENVIRONMENT` op `Production` of is hij niet gezet, dan start het OMC niet (en gaat er geen brief naar het testadres). Zet in een testomgeving dus bijvoorbeeld `ASPNETCORE_ENVIRONMENT=Staging`.
+In een testomgeving zonder BRP-koppeling kan de Berichtenbox-brief toch verstuurd worden: zet `BRP_GEBRUIK_TESTADRES` op `true` (standaard `false`). Het OMC roept BRP dan niet aan en gebruikt het adres van Worth Systems ("Worth Systems t.a.v. OMC-test", Laan van Vredenoord 11, 2289 DA Rijswijk), zodat de brief tot en met de (test)printstraat gaat. Bij het opstarten en bij elke brief komt er een waarschuwing in de log, en het dashboard toont het als niet ok. Wordt geweigerd in productie: staat `ASPNETCORE_ENVIRONMENT` op `Production` of is hij niet gezet, dan start het OMC niet (en gaat er geen brief naar het testadres). Zet in een testomgeving dus bijvoorbeeld `ASPNETCORE_ENVIRONMENT=Test`.
 
 ---
 
@@ -47,7 +51,7 @@ Het OMC haalt eerst met `client_credentials` een service-token op bij Keycloak e
 
 ### Laag 2 — Mutuele TLS (mTLS)
 
-De BRP API vereist dat het OMC een clientcertificaat presenteert bij elke aanroep.
+De BRP API vereist dat het OMC een clientcertificaat presenteert bij elke aanroep. De private key moet een RSA-key zijn.
 
 | Variabele | Beschrijving |
 |---|---|
@@ -63,6 +67,7 @@ Zie [Omgevingsvariabelen](../configuratie/omgevingsvariabelen.md) voor de volled
 ## Operationele notities
 
 - BRP-gegevens worden uitsluitend in het geheugen verwerkt — nooit opgeslagen of gelogd
-- Als BRP niet beschikbaar is, valt het OMC terug op de gegevens uit OpenKlant
+- Als BRP niet beschikbaar is of geen bruikbaar adres levert, wordt de MOBB-brief niet verstuurd — er is geen terugval op OpenKlant; het contactmoment krijgt `verdereActieOndernomen: false` en vraagt om handmatige opvolging
+- Met `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF` aan roept het OMC BRP niet aan voor een bericht met bijlagen: de brief is dan de bijlage zelf en NotifyNL leest het adres uit het adresvenster van de PDF. Het OMC kan dan niet garanderen dat de brief op het juiste adres aankomt; zie de waarschuwing in [Omgevingsvariabelen](../configuratie/omgevingsvariabelen.md)
 - Clientcertificaten moeten periodiek worden geroteerd conform de vereisten van de BRP-aanbieder
 - Neem contact op met de BRP-aanbieder (RvIG of gemeente) voor certificaatuitgifte en Keycloak-registratie

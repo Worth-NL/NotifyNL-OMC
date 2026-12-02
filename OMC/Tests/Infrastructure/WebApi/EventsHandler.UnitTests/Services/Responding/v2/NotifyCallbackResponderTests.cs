@@ -1,5 +1,6 @@
 ﻿// © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Settings.Configuration;
 using Common.Tests.Utilities._TestHelpers;
@@ -8,20 +9,24 @@ using EventsHandler.Services.Responding.v2;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using System.Net;
 using WebQueries.DataQuerying.Models.Responses;
 using WebQueries.DataSending.Interfaces;
 using WebQueries.DataSending.Models.DTOs;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.Print.Interfaces;
 using WebQueries.MOBB.Models;
 using WebQueries.Producten.Models;
+using WebQueries.Register;
 using WebQueries.Register.Interfaces;
 using WebQueries.Tracing;
 using ZgwModels.Enums;
 using ZgwModels.Mapping.Enums.NotificatieApi;
 using ZgwModels.Mapping.Enums.NotifyNL;
 using ZgwModels.Mapping.Models.POCOs.NotifyNL;
+using ZgwModels.Mapping.Models.POCOs.OpenVtb;
 using ZgwModels.Serialization.Interfaces;
 
 namespace EventsHandler.Tests.Unit.Services.Responding.v2
@@ -51,10 +56,11 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
                 .Setup(mock => mock.GetNotificationDataAsync(It.IsAny<NotifyData>(), It.IsAny<Guid>()))
                 .ReturnsAsync(NotificationData.Failure("not needed for this test"));
 
-            // NOTE: "UxMessages" (used by DetermineUserMessageSubject/Body for the generic UX fallback
-            // text) is only ever configured via appsettings.json, never via environment variables - so
-            // this needs a preset with a real (valid) appsettings.json, unlike MessageBoxScenarioImplementation's
-            // tests which only touch ZGW/Notify/BRP settings and work fine with ValidEnvironment_v2.
+            // A delivered Berichtenbox receipt fetches the Bericht again for its klantcontact (#280)
+            this._mockedMessageBoxScenario
+                .Setup(mock => mock.GetMessageAsync(It.IsAny<Guid>()))
+                .ReturnsAsync(new VtbMessage { Subject = BerichtSubject, MessageText = BerichtText });
+
             OmcConfiguration configuration = ConfigurationHandler.GetOmcConfigurationWith(
                 ConfigurationHandler.TestLoaderTypesSetup.BothValid_v2);
 
@@ -71,6 +77,10 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
         }
 
         #region Test data
+        private const string BerichtSubject = "Uw aanvraag is ontvangen";
+        private const string BerichtText = "We hebben uw aanvraag ontvangen en nemen binnen 8 weken een besluit.";
+        private const string NotifyPlaceholder = "NotifyNL heeft geen inzicht in de inhoud van berichtenboxberichten";
+
         private static readonly Guid s_messageId = Guid.Parse("33333333-3333-3333-3333-333333333333");
         private static readonly Guid s_partyId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
@@ -179,15 +189,87 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
 
         }
 
+        #region UX messages
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Email, UxMessages.Email.SuccessSubject, UxMessages.Email.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Email, UxMessages.Email.FailureSubject, UxMessages.Email.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Sms, UxMessages.Sms.SuccessSubject, UxMessages.Sms.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Sms, UxMessages.Sms.FailureSubject, UxMessages.Sms.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Letter, UxMessages.Letter.SuccessSubject, UxMessages.Letter.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Letter, UxMessages.Letter.FailureSubject, UxMessages.Letter.FailureBody)]
+        [TestCase(FeedbackTypes.Success, NotifyMethods.Mobb, UxMessages.Mobb.SuccessSubject, UxMessages.Mobb.SuccessBody)]
+        [TestCase(FeedbackTypes.Failure, NotifyMethods.Mobb, UxMessages.Mobb.FailureSubject, UxMessages.Mobb.FailureBody)]
+        public void DetermineUserMessage_NoSubjectOrBodyFromNotify_UsesTheFixedTextsOfTheChannel(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string expectedSubject, string expectedBody)
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(feedbackType, notificationMethod, string.Empty);
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(feedbackType, notificationMethod, string.Empty);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo(expectedSubject).And.Not.Empty);
+                Assert.That(body, Is.EqualTo(expectedBody).And.Not.Empty);
+            });
+        }
+
+        [TestCase(NotifyMethods.Email)]
+        [TestCase(NotifyMethods.Sms)]
+        [TestCase(NotifyMethods.Letter)]
+        [TestCase(NotifyMethods.Mobb)]
+        public void DetermineUserMessage_Success_KeepsTheSubjectAndBodyFromNotify(NotifyMethods notificationMethod)
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Success, notificationMethod, "Onderwerp");
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(FeedbackTypes.Success, notificationMethod, "Inhoud");
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo("Onderwerp"));
+                Assert.That(body, Is.EqualTo("Inhoud"));
+            });
+        }
+
+        [TestCase(NotifyMethods.Sms, UxMessages.Sms.SuccessSubject, UxMessages.Sms.SuccessBody)]
+        [TestCase(NotifyMethods.Email, UxMessages.Email.SuccessSubject, UxMessages.Email.SuccessBody)]
+        public void DetermineUserMessage_Success_NullSubjectOrBodyFromNotify_UsesTheFixedTextsOfTheChannel(
+            NotifyMethods notificationMethod, string expectedSubject, string expectedBody)
+        {
+            // NOTE: Notify NL returns "subject": null for an SMS, not an empty string.
+
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Success, notificationMethod, null!);
+            string body = NotifyCallbackResponder.DetermineUserMessageBody(FeedbackTypes.Success, notificationMethod, null!);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(subject, Is.EqualTo(expectedSubject));
+                Assert.That(body, Is.EqualTo(expectedBody));
+            });
+        }
+
+        [Test]
+        public void DetermineUserMessage_FailedLetter_UsesTheLetterSubjectAsSubject()
+        {
+            // Act
+            string subject = NotifyCallbackResponder.DetermineUserMessageSubject(FeedbackTypes.Failure, NotifyMethods.Letter, "Onderwerp");
+
+            // Assert
+            Assert.That(subject, Is.EqualTo(UxMessages.Letter.FailureSubject));
+        }
+        #endregion
+
         private string[]? _reportedMessages;
 
-        // NOTE: Letter callbacks cannot get as far as registering here: the test configuration has no letter
-        //       UxMessages. A failed letter has no channel left, so its fallback reports Failure ("false") - see
+        // NOTE: A failed letter has no channel left, so its fallback reports Failure ("false") - see
         //       MessageBoxScenarioImplementationTests.
         [TestCase(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, "true")]   // e-mail or letter handed to Notify NL
         [TestCase(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, "true")]  // the letter handed to Notify NL
         [TestCase(NotificationTypes.Mobb, DeliveryStatuses.Delivered, "false")]
         [TestCase(NotificationTypes.Email, DeliveryStatuses.Delivered, "false")]
+        [TestCase(NotificationTypes.Letter, DeliveryStatuses.Delivered, "false")]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_PassesVerdereActieOndernomen_ByWhetherTheNextChannelWasSent(
             NotificationTypes callbackType, DeliveryStatuses status, string expectedFurtherActionTaken)
         {
@@ -227,6 +309,95 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
 
             // Assert
             Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
+        }
+
+        [TestCase(HttpStatusCode.BadGateway, false, "de Documenten API gaf een mogelijk tijdelijke fout (HTTP 502)")]
+        [TestCase(HttpStatusCode.NotFound, true, "het document bestaat niet (meer) in de Documenten API (HTTP 404)")]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_AttachmentUnavailable_NamesTheDocumentInTheKlantcontact(
+            HttpStatusCode statusCode, bool isPermanent, string reason)
+        {
+            // NOTE: No letter without its attachment: the klantcontact says why and which document, for manual follow-up (#271).
+
+            // Arrange
+            Guid documentUuid = Guid.Parse("55555555-5555-5555-5555-555555555555");
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new AttachmentUnavailableException(
+                    documentUuid, new HttpRequestException(statusCode.ToString(), null, statusCode), isPermanent));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                string? body = this._reportedMessages?.ElementAtOrDefault(1);
+
+                Assert.That(body, Does.StartWith(UxMessages.Email.FailureBody));
+                Assert.That(body, Does.EndWith(
+                    $"Vervolg: De brief is niet verstuurd, omdat bijlage (informatieobject) {documentUuid} niet kon worden gebruikt: {reason}. Handmatige opvolging nodig."));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
+
+                // The registration succeeded, so Notify NL does not retry the callback
+                Assert.That((result as ObjectResult)?.StatusCode, Is.Not.EqualTo(StatusCodes.Status500InternalServerError));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_LetterNotSent_SaysWhyInTheKlantcontact()
+        {
+            // NOTE: E.g. a letter without an oplegbrief for a Bericht without attachments (#273)
+
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new LetterNotSentException("Letter not sent.", UxMessages.Mobb.LetterNotSentNoAttachment));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                string? body = this._reportedMessages?.ElementAtOrDefault(1);
+
+                Assert.That(body, Does.StartWith(UxMessages.Email.FailureBody));
+                Assert.That(body, Does.EndWith($"Vervolg: {UxMessages.Mobb.LetterNotSentNoAttachment}"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));  // verdereActieOndernomen
+
+                // The registration succeeded, so Notify NL does not retry the callback
+                Assert.That((result as ObjectResult)?.StatusCode, Is.Not.EqualTo(StatusCodes.Status500InternalServerError));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_OtherFallbackFailure_AddsNoFollowUpNote()
+        {
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new HttpRequestException("OpenVTB unavailable"));
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(UxMessages.Email.FailureBody));
+        }
+
+        [Test]
+        public void AppendFollowUpNote_LongBody_CutsTheBody_KeepsTheNoteWhole()
+        {
+            // Arrange
+            string body = new('x', ContactMomentContent.MaxLength);
+            const string note = "Vervolg: handmatige opvolging nodig.";
+
+            // Act
+            string result = NotifyCallbackResponder.AppendFollowUpNote(body, note);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Has.Length.LessThanOrEqualTo(ContactMomentContent.MaxLength));
+                Assert.That(result, Does.EndWith($"\n\n{note}"));
+            });
         }
 
         [Test]
@@ -310,6 +481,80 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             this._mockedMessageBoxScenario.Verify(mock => mock.HandleDeliveryFailureAsync(
                 It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>()), Times.Never);
         }
+
+        #region The klantcontact of a delivered Berichtenbox bericht (#280)
+        private void ArrangeNotifyReturns(string subject, string body)
+        {
+            this._mockedNotifyService
+                .Setup(mock => mock.GetNotificationDataAsync(It.IsAny<NotifyData>(), It.IsAny<Guid>()))
+                .ReturnsAsync(NotificationData.Success(new Notify.Models.Notification { subject = subject, body = body }));
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbDelivered_UsesTheSubjectAndTextOfTheBericht_NotNotifysPlaceholder()
+        {
+            // Arrange: Notify NL does not keep the content of a Berichtenbox message
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns(BerichtSubject, NotifyPlaceholder);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo(BerichtSubject));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(BerichtText));
+
+                this._mockedMessageBoxScenario.Verify(mock => mock.GetMessageAsync(s_messageId), Times.Once);
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbDelivered_BerichtCannotBeFetched_RegistersTheFixedTexts()
+        {
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns(BerichtSubject, NotifyPlaceholder);
+
+            this._mockedMessageBoxScenario
+                .Setup(mock => mock.GetMessageAsync(It.IsAny<Guid>()))
+                .ThrowsAsync(new HttpRequestException("Open VTB unavailable"));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert: the klantcontact is still registered, without Notify NL's placeholder
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.InstanceOf<ObjectResult>());
+                Assert.That(((ObjectResult)result).StatusCode, Is.EqualTo(StatusCodes.Status201Created));
+
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo(UxMessages.Mobb.SuccessSubject));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(UxMessages.Mobb.SuccessBody));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbFallbackEmailDelivered_KeepsTheBodyFromNotify_WithoutFetchingTheBericht()
+        {
+            // Arrange: for an e-mail, Notify NL does keep what was sent
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns("E-mail onderwerp", "E-mail inhoud");
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo("E-mail onderwerp"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo("E-mail inhoud"));
+
+                this._mockedMessageBoxScenario.Verify(mock => mock.GetMessageAsync(It.IsAny<Guid>()), Times.Never);
+            });
+        }
+        #endregion
 
         [Test]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_FallbackThrows_DoesNotPropagate_StillReturnsTelemetryResult()

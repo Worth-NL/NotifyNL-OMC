@@ -327,7 +327,7 @@ namespace EventsHandler.Services.DataProcessing.Strategy.Implementations
                 {
                     TraceContext.Emit("objecten", "ok", $"object {objectUuid} for besluit with id {processBesluitId} already exists; not created again");
 
-                    return ProcessingDataResponse.Success();
+                    return ProcessingDataResponse.Success(isSent: false);
                 }
 
                 TraceContext.Emit("objecten", "fail", requestResponse.JsonResponse);
@@ -338,7 +338,7 @@ namespace EventsHandler.Services.DataProcessing.Strategy.Implementations
             WarnWhenUuidIgnored(requestResponse.JsonResponse, objectUuid);
             TraceContext.Emit("objecten", "ok", $"object {objectUuid} for besluit with id {processBesluitId} created");
 
-            return ProcessingDataResponse.Success();
+            return ProcessingDataResponse.Success(isSent: true);
         }
 
         /// <summary>

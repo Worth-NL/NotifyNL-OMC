@@ -310,14 +310,16 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing
             this._mockedProductScenario.Reset();
         }
 
-        [Test]
-        public async Task ProcessAsync_ProductScenario_Succeeds_ReturnsSuccess_WithTheScenariosMessage()
+        [TestCase(true)]
+        [TestCase(false)]  // Nothing new sent, e.g. every eigenaar had been notified before
+        public async Task ProcessAsync_ProductScenario_Succeeds_ReturnsSentOnlyWhenSomethingWasSent_WithTheScenariosMessage(bool isSent)
         {
             // Arrange
+            const string message = "Product accepted; notifying 2 eigenaar(s).";
             SetupProductScenarioResolved();
             this._mockedProductScenario
                 .Setup(mock => mock.ProcessProductAsync(It.IsAny<NotificationEvent>()))
-                .ReturnsAsync(HttpRequestResponse.Success("Product accepted; notifying 2 eigenaar(s)."));
+                .ReturnsAsync(isSent ? HttpRequestResponse.Sent(message) : HttpRequestResponse.Success(message));
 
             // Act
             ProcessingResult result = await this._processor.ProcessAsync(s_validNotification);
@@ -325,7 +327,7 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing
             // Assert
             Assert.Multiple(() =>
             {
-                Assert.That(result.Status, Is.EqualTo(ProcessingStatus.Success));
+                Assert.That(result.Status, Is.EqualTo(isSent ? ProcessingStatus.Sent : ProcessingStatus.Success));
                 Assert.That(result.Description, Does.Contain("notifying 2 eigenaar(s)"));
                 this._mockedProductScenario.Verify(mock => mock.ProcessProductAsync(It.IsAny<NotificationEvent>()), Times.Once);
             });
@@ -499,8 +501,9 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing
             });
         }
 
-        [Test]
-        public async Task ProcessAsync_Success_ProcessData_ReturnsProcessingResult_Success()
+        [TestCase(true)]
+        [TestCase(false)]  // Every package had already been sent before (#247)
+        public async Task ProcessAsync_Success_ProcessData_ReturnsSent_OnlyWhenSomethingWasSent(bool isSent)
         {
             // Arrange
             var mockedNotifyScenario = new Mock<INotifyScenario>(MockBehavior.Strict);
@@ -516,7 +519,7 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing
                 .Setup(mock => mock.ProcessDataAsync(
                     It.IsAny<NotificationEvent>(),
                     It.IsAny<IReadOnlyCollection<NotifyData>>()))
-                .ReturnsAsync(ProcessingDataResponse.Success);
+                .ReturnsAsync(ProcessingDataResponse.Success(isSent));
             
             this._mockedResolver
                 .Setup(mock => mock.DetermineScenarioAsync(
@@ -531,9 +534,11 @@ namespace EventsHandler.Tests.Unit.Services.DataProcessing
             {
                 VerifyMethodsCalls(1, 1, 1);
 
-                Assert.That(result.Status, Is.EqualTo(ProcessingStatus.Success));
+                Assert.That(result.Status, Is.EqualTo(isSent ? ProcessingStatus.Sent : ProcessingStatus.Success));
                 Assert.That(result.Description, Is.EqualTo(CommonResources.Response_Processing_STATUS_NotificationOperation
-                    .Replace("{0}", ApiResources.Processing_SUCCESS_Scenario_NotificationSent)
+                    .Replace("{0}", isSent
+                        ? ApiResources.Processing_SUCCESS_Scenario_NotificationSent
+                        : ApiResources.Processing_SUCCESS_Scenario_NotificationAlreadySent)
                     .Replace("{1}", s_validNotification)));
             });
         }

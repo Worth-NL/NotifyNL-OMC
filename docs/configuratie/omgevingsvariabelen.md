@@ -54,25 +54,6 @@ Constanten die worden ingevuld in de `onderwerpobject`/`bijlage`-koppeling van e
 | `VARIABLES_OPENKLANT_CODEOBJECTTYPE_PARTIJ` | Nee | `codeObjecttype` gebruikt bij het aanmaken van een ontbrekende partij (burger) in OpenKlant voor de Print/MOBB-flows (standaard: `natuurlijk_persoon`) |
 | `VARIABLES_OPENKLANT_CODEREGISTER_PARTIJ` | Nee | `codeRegister` gebruikt bij het aanmaken van een ontbrekende partij in OpenKlant (standaard: `brp`) |
 
-### AppSettings — Variabelen — UxMessages
-
-Burgergerichte fallback-tekst per kanaal en uitkomst, gebruikt wanneer de daadwerkelijke template-subject/body niet bij NotifyNL kon worden opgehaald.
-
-| Variabele | Vereist | Beschrijving |
-|---|---|---|
-| `VARIABLES_UXMESSAGES_SMS_SUCCESS_SUBJECT` | Nee | Fallback-onderwerp bij een geslaagde sms (standaardwaarde aanwezig in `appsettings.json`) |
-| `VARIABLES_UXMESSAGES_SMS_SUCCESS_BODY` | Nee | Fallback-inhoud bij een geslaagde sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_SMS_FAILURE_SUBJECT` | Nee | Fallback-onderwerp bij een mislukte sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_SMS_FAILURE_BODY` | Nee | Fallback-inhoud bij een mislukte sms (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_SUCCESS_SUBJECT` | Nee | Fallback-onderwerp bij een geslaagde e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_SUCCESS_BODY` | Nee | Fallback-inhoud bij een geslaagde e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_SUBJECT` | Nee | Fallback-onderwerp bij een mislukte e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_BODY` | Nee | Fallback-inhoud bij een mislukte e-mail (standaardwaarde aanwezig) |
-| `VARIABLES_UXMESSAGES_LETTER_SUCCESS_SUBJECT` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-onderwerp bij een geslaagde brief — **geen standaardwaarde in `appsettings.json`**, ontbreken veroorzaakt een fout bij eerste gebruik |
-| `VARIABLES_UXMESSAGES_LETTER_SUCCESS_BODY` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-inhoud bij een geslaagde brief — geen standaardwaarde aanwezig |
-| `VARIABLES_UXMESSAGES_LETTER_FAILURE_SUBJECT` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-onderwerp bij een mislukte brief — geen standaardwaarde aanwezig |
-| `VARIABLES_UXMESSAGES_LETTER_FAILURE_BODY` | Ja, indien Brief-kanaal gebruikt wordt | Fallback-inhoud bij een mislukte brief — geen standaardwaarde aanwezig |
-
 ---
 
 ## OMC — Authenticatie
@@ -254,8 +235,11 @@ Het scenario Besluit genomen genereert alleen een template-preview (voor de Obje
 | `NOTIFY_TEMPLATEID_LETTER_TASKASSIGNED` | Nee* | **Genegeerd — zie waarschuwing hierboven.** Gebruik in plaats daarvan `NOTIFY_TEMPLATEID_SMS_TASKASSIGNED` |
 | `NOTIFY_TEMPLATEID_LETTER_MESSAGERECEIVED` | Nee* | **Genegeerd — zie waarschuwing hierboven.** Gebruik in plaats daarvan `NOTIFY_TEMPLATEID_SMS_MESSAGERECEIVED` |
 | `NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX` | Nee, alleen bij gebruik van OpenVTB | Template-UUID voor de MOBB/Berichtenbox-fallback via brief — **werkt correct, niet door de bug getroffen** |
+| `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF` | Nee | Standaard `false`. Op `true` (of `1`) is de Berichtenbox-brief voor een bericht **met** bijlagen de bijlage zelf, zonder oplegbrief: het OMC stuurt de PDF('s) naar het precompiled-endpoint van NotifyNL in plaats van via `NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX`, en NotifyNL voegt twee bijlagen samen tot één brief. Een bericht **zonder** bijlagen krijgt dan geen brief: het OMC registreert een mislukt klantcontact met de reden, voor handmatige opvolging. Zie de waarschuwing hieronder |
 
 > \* Als er geen template-ID is ingesteld voor een bepaald kanaal/scenario-combinatie, slaat het OMC dat kanaal over voor dat scenario. Stel minimaal één kanaal in per scenario dat je wilt activeren.
+
+> ⚠️ **Waarschuwing bij `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF`:** Door deze instelling op `true` te zetten, haalt het OMC het juiste adres niet meer op bij de BRP en laat het alle informatie van het oorspronkelijke bericht vallen, ten gunste van het blind versturen van PDF's naar de printstraat in de hoop dat ze op het juiste adres aankomen. Dit slaat alle WMEBV-compliancecontroles over die het OMC normaal uitvoert. Het OMC kan niet verantwoordelijk worden gehouden voor verkeerd bezorgde brieven en/of onjuiste contactmomenten als deze instelling aan staat, omdat het adres op de brieven buiten zijn controle ligt. Het adres komt uit het adresvenster op de eerste pagina van de (eerste) bijlage: ontbreekt het of is het niet leesbaar, dan keurt NotifyNL de brief af (`validation-failed`) en volgt er een mislukt klantcontact; een verkeerd of verouderd adres merkt het OMC niet op. Bij het opstarten logt het OMC deze waarschuwing, en de Helm-chart toont hem bij installeren (`settings.notify.messageBoxLetter.withoutCoverLetter`). Laat deze instelling uit, tenzij de gemeente hier bewust voor kiest.
 
 ---
 
@@ -308,7 +292,7 @@ Stel alle PostGuard-variabelen in op `-` als de integratie niet wordt gebruikt.
 | `KEYCLOAK_CLIENTSECRET` | Nee | OAuth2 clientgeheim voor Keycloak |
 | `KEYCLOAK_TOKENEXCHANGEAUDIENCE` | Nee | Doelgroep (audience) voor de Keycloak token-exchange (standaard: `haalcentraal`) |
 | `BRP_BASEURL` | Nee | Basis-URL van de BRP (Basisregistratie Personen) / WS Gateway-dienst — vereist wanneer de BRP-integratie gebruikt wordt |
-| `BRP_GEBRUIK_TESTADRES` | Nee | Standaard `false`. Op `true` (of `1`) roept het OMC BRP niet aan en gaat elke Berichtenbox-brief naar het testadres van Worth Systems ("Worth Systems t.a.v. OMC-test", Laan van Vredenoord 11, 2289 DA Rijswijk). Bedoeld voor testomgevingen zonder BRP-koppeling, zodat de brief tot en met de (test)printstraat getest kan worden. Bij het opstarten en bij elke brief komt er een waarschuwing in de log, en het dashboard toont het als niet ok. **Wordt geweigerd in productie: staat `ASPNETCORE_ENVIRONMENT` op `Production` of is hij niet gezet, dan start het OMC niet (en gaat er geen brief naar het testadres). Zet in een testomgeving dus bijvoorbeeld `ASPNETCORE_ENVIRONMENT=Staging`** |
+| `BRP_GEBRUIK_TESTADRES` | Nee | Standaard `false`. Op `true` (of `1`) roept het OMC BRP niet aan en gaat elke Berichtenbox-brief naar het testadres van Worth Systems ("Worth Systems t.a.v. OMC-test", Laan van Vredenoord 11, 2289 DA Rijswijk). Bedoeld voor testomgevingen zonder BRP-koppeling, zodat de brief tot en met de (test)printstraat getest kan worden. Bij het opstarten en bij elke brief komt er een waarschuwing in de log, en het dashboard toont het als niet ok. **Wordt geweigerd in productie: staat `ASPNETCORE_ENVIRONMENT` op `Production` of is hij niet gezet, dan start het OMC niet (en gaat er geen brief naar het testadres). Zet in een testomgeving dus bijvoorbeeld `ASPNETCORE_ENVIRONMENT=Test`** |
 
 ---
 
@@ -323,7 +307,7 @@ Stel alle PostGuard-variabelen in op `-` als de integratie niet wordt gebruikt.
 
 ## Dashboard
 
-Het statusdashboard (`/status`, `/status/flow`) en zijn API's, inclusief de live trace-stream, draaien zonder authenticatie. Daarom staan ze standaard **uit**: zet `DASHBOARD_ENABLED` op `true` om ze te serveren; staat het uit, dan geven die paden `404`. De Docker-image bevat het dashboard alleen als hij gebouwd is met `--build-arg BUILD_DASHBOARD=true`.
+Het statusdashboard (`/status`, `/status/flow`) en zijn API's, inclusief de live trace-stream, draaien zonder authenticatie. Daarom staan ze standaard **uit**: zet `DASHBOARD_ENABLED` op `true` om ze te serveren; staat het uit, dan geven die paden `404`. Elke Docker-image bevat het dashboard; `DASHBOARD_ENABLED` is de enige schakelaar.
 
 | Variabele | Vereist | Beschrijving |
 |---|---|---|

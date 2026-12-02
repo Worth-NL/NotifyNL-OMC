@@ -34,23 +34,11 @@ Alleen de `Network`-, `Encryption`- en `Variables`-secties worden daadwerkelijk 
       "CodeRegister_Bijlage": "open-zaak",
       "CodeObjectType_Partij": "natuurlijk_persoon",
       "CodeRegister_Partij": "brp"
-    },
-    "UxMessages": {
-      "SMS_Success_Subject": "",
-      "SMS_Success_Body": "",
-      "SMS_Failure_Subject": "",
-      "SMS_Failure_Body": "",
-      "Email_Success_Subject": "",
-      "Email_Success_Body": "",
-      "Email_Failure_Subject": "",
-      "Email_Failure_Body": ""
     }
   },
   "AllowedHosts": "*"
 }
 ```
-
-> **Let op:** `Variables.UxMessages` heeft in `appsettings.json` alleen standaardwaarden voor de `SMS_*`- en `Email_*`-sleutels. De vier `Letter_*`-sleutels (`Letter_Success_Subject`, `Letter_Success_Body`, `Letter_Failure_Subject`, `Letter_Failure_Body`) hebben **geen** standaardwaarde in `appsettings.json` en moeten via omgevingsvariabele worden aangeleverd zodra het Brief-kanaal gebruikt wordt — anders faalt de configuratielookup bij het eerste gebruik. Zie [Omgevingsvariabelen](omgevingsvariabelen.md) voor de volledige lijst.
 
 `Logging` en `AllowedHosts` staan in `appsettings.json` om ASP.NET Core-conventies te volgen, maar worden niet door de OMC-configuratielaag (`OmcConfiguration`) gelezen.
 

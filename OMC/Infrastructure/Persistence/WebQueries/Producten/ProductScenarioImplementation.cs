@@ -1,5 +1,6 @@
 ﻿// © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Settings.Configuration;
 using Microsoft.Extensions.Logging;
@@ -112,13 +113,16 @@ namespace WebQueries.Producten
             IReadOnlyList<ProductRecipient> recipients = await ResolveOwnersAsync(queryContext, product);
 
             // Step 6: Everything that decides whether this notification can be honoured has now been
-            // checked, so the answer is settled here. The sending still happens on this call, but nothing
-            // about the answer depends on how it goes - what delivery can report, it reports as a
-            // contactmoment, and the status below is the same either way.
-            await DeliverAsync(product, recipients, templateId);
+            // checked, so the answer is settled here. The sending still happens on this call, but it never
+            // turns the answer into a failure - what delivery can report, it reports as a contactmoment. It
+            // only decides whether anything was handed to "Notify NL" (201) or nothing new was (202, #277).
+            int sent = await DeliverAsync(product, recipients, templateId);
 
-            return HttpRequestResponse.Success(
-                $"Product {product.Id} accepted; notifying {recipients.Count} eigenaar(s).");
+            string message = $"Product {product.Id} accepted; notifying {recipients.Count} eigenaar(s), {sent} sent now.";
+
+            return sent > 0
+                ? HttpRequestResponse.Sent(message)
+                : HttpRequestResponse.Success(message);
         }
 
         #region Delivery
@@ -133,12 +137,14 @@ namespace WebQueries.Producten
         ///     bought the ability to record each failure on its own.
         ///   </para>
         /// </remarks>
-        private async Task DeliverAsync(Product product, IReadOnlyList<ProductRecipient> recipients, Guid templateId)
+        /// <returns>How many owners were handed to "Notify NL" on this call, not counting those sent before (#247).</returns>
+        private async Task<int> DeliverAsync(Product product, IReadOnlyList<ProductRecipient> recipients, Guid templateId)
         {
             // NOTE: Registering a failed contactmoment overwrites the notification on the shared (scoped) query
             //       context with an empty stand-in. Nothing below reads that context, so this is harmless - but
             //       any lookup that needs the triggering notification has to happen before this point.
-            int sent = 0;
+            int handled = 0;  // Handed to "Notify NL", now or before
+            int sent = 0;     // Handed to "Notify NL" on this call
 
             string productenEndpoint = this._configuration.ZGW.Endpoint.OpenProducten();
             Uri? productTypeUri = BuildProductTypeUri(productenEndpoint, product.ProductType.Id);
@@ -155,7 +161,14 @@ namespace WebQueries.Producten
             {
                 foreach (ProductRecipient recipient in recipients)
                 {
-                    if (await DeliverToAsync(product, productTypeUri, recipient, templateId))
+                    Delivery delivery = await DeliverToAsync(product, productTypeUri, recipient, templateId);
+
+                    if (delivery != Delivery.Failed)
+                    {
+                        handled++;
+                    }
+
+                    if (delivery == Delivery.Sent)
                     {
                         sent++;
                     }
@@ -171,19 +184,36 @@ namespace WebQueries.Producten
                 this._logger.LogError(exception,
                     "Delivering the notifications for product {ProductId} failed.", product.Id);
 
-                return;
+                return sent;
             }
 
             TraceContext.Emit(
-                "productbezorging", sent == recipients.Count ? "ok" : "fail",
-                $"{sent} of {recipients.Count} eigenaar(s) handed to \"Notify NL\"");
+                "productbezorging", handled == recipients.Count ? "ok" : "fail",
+                $"{handled} of {recipients.Count} eigenaar(s) handed to \"Notify NL\"");
+
+            return sent;
+        }
+
+        /// <summary>
+        /// What happened to the notification of one owner.
+        /// </summary>
+        private enum Delivery
+        {
+            /// <summary>Not sent; the reason is registered as a failed contactmoment.</summary>
+            Failed,
+
+            /// <summary>Sent on an earlier delivery of this notification (#247), so not sent again.</summary>
+            AlreadySent,
+
+            /// <summary>Handed to "Notify NL" on this call.</summary>
+            Sent
         }
 
         /// <summary>
         /// Notifies one owner, or records why it could not.
         /// </summary>
-        /// <returns><see langword="true"/> when "Notify NL" accepted the notification.</returns>
-        private async Task<bool> DeliverToAsync(Product product, Uri? productTypeUri, ProductRecipient recipient, Guid templateId)
+        /// <returns>What happened to the owner's notification.</returns>
+        private async Task<Delivery> DeliverToAsync(Product product, Uri? productTypeUri, ProductRecipient recipient, Guid templateId)
         {
             ProductNotifyReference reference = new()
             {
@@ -206,7 +236,7 @@ namespace WebQueries.Producten
                 await RegisterFailureAsync(reference,
                     "Er is geen e-mailadres bekend om deze notificatie naar te versturen.");
 
-                return false;
+                return Delivery.Failed;
             }
 
             NotifySendResponse response;
@@ -228,7 +258,7 @@ namespace WebQueries.Producten
                 {
                     await RegisterFailureAsync(reference, $"Kon bij NotifyNL niet nagaan of deze notificatie al verstuurd was: {lookup.Error}");
 
-                    return false;
+                    return Delivery.Failed;
                 }
 
                 if (lookup.Exists)
@@ -237,7 +267,7 @@ namespace WebQueries.Producten
                         "Notification for product {ProductId} was already sent to this eigenaar as {NotificationId}; not sending it again.",
                         product.Id, lookup.NotificationId);
 
-                    return true;
+                    return Delivery.AlreadySent;
                 }
 
                 response = await notifyClient.SendEmailAsync(
@@ -251,14 +281,14 @@ namespace WebQueries.Producten
                 // A throw here is the same outcome as a refusal, and it must not stop the other owners.
                 await RegisterFailureAsync(reference, exception.Message);
 
-                return false;
+                return Delivery.Failed;
             }
 
             if (response.IsFailure)
             {
                 await RegisterFailureAsync(reference, response.Error);
 
-                return false;
+                return Delivery.Failed;
             }
 
             // Nothing is registered on success. "Notify NL" accepting the request is not delivery, and the
@@ -268,7 +298,7 @@ namespace WebQueries.Producten
                 "Notification for product {ProductId} sent to one eigenaar, awaiting delivery confirmation.",
                 product.Id);
 
-            return true;
+            return Delivery.Sent;
         }
 
         /// <summary>
@@ -291,8 +321,8 @@ namespace WebQueries.Producten
                     NotifyMethods.Email,
                     messages:
                     [
-                        this._configuration.AppSettings.Variables.UxMessages.Email_Failure_Subject(),
-                        AppendReason(this._configuration.AppSettings.Variables.UxMessages.Email_Failure_Body(), reason),
+                        UxMessages.Email.FailureSubject,
+                        AppendReason(UxMessages.Email.FailureBody, reason),
                         "false",
                         DateTime.Now.ToString("O")
                     ]);

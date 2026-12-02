@@ -221,7 +221,8 @@ namespace WebQueries.Register.Interfaces
         ///   and only does what is still missing.
         ///   <para>
         ///     Without a notification id - a klantcontact for a send that never reached "Notify NL" - there is
-        ///     nothing to look up by, so it is simply written.
+        ///     nothing to look up by, so it is simply written. A Bericht that is not sent passes
+        ///     <see cref="MessageBoxNotifyReference.NotSentNotificationId"/> instead, so it is written once too.
         ///   </para>
         /// </remarks>
         private async Task<HttpRequestResponse> RegisterOnceAsync(

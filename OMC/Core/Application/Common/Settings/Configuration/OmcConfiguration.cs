@@ -257,10 +257,6 @@ namespace Common.Settings.Configuration
                 [Config]
                 public OpenKlantComponent OpenKlant { get; }
 
-                /// <inheritdoc cref="UxMessagesComponent"/>
-                [Config]
-                public UxMessagesComponent UxMessages { get; }
-
                 /// <summary>
                 /// Initializes a new instance of the <see cref="VariablesComponent"/> class.
                 /// </summary>
@@ -269,7 +265,6 @@ namespace Common.Settings.Configuration
                     this._fallbackContextWrapper = contextWrapper;
 
                     this.OpenKlant = new OpenKlantComponent(this._fallbackContextWrapper);
-                    this.UxMessages = new UxMessagesComponent(this._fallbackContextWrapper);
                 }
 
                 /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
@@ -375,88 +370,6 @@ namespace Common.Settings.Configuration
                     [Config]
                     public string CodeRegister_Partij()
                         => GetCachedValue(this._fallbackContextWrapper, nameof(CodeRegister_Partij));
-                }
-
-                /// <summary>
-                /// The "UX Messages" part of the settings.
-                /// </summary>
-                public sealed class UxMessagesComponent
-                {
-                    private readonly FallbackContextWrapper _fallbackContextWrapper;
-
-                    /// <summary>
-                    /// Initializes a new instance of the <see cref="UxMessagesComponent"/> class.
-                    /// </summary>
-                    public UxMessagesComponent(FallbackContextWrapper contextWrapper)
-                    {
-                        this._fallbackContextWrapper = contextWrapper.Update(nameof(UxMessages));
-                    }
-
-                    #region SMS
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string SMS_Success_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(SMS_Success_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string SMS_Success_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(SMS_Success_Body));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string SMS_Failure_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(SMS_Failure_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string SMS_Failure_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(SMS_Failure_Body));
-                    #endregion
-
-                    #region E-mail
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Email_Success_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Email_Success_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Email_Success_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Email_Success_Body));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Email_Failure_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Email_Failure_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Email_Failure_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Email_Failure_Body));
-                    #endregion
-
-                    #region Letter
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Letter_Success_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Letter_Success_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Letter_Success_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Letter_Success_Body));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Letter_Failure_Subject()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Letter_Failure_Subject));
-
-                    /// <inheritdoc cref="ILoadingService.GetData{TData}(string, bool)"/>
-                    [Config]
-                    public string Letter_Failure_Body()
-                        => GetCachedValue(this._fallbackContextWrapper, nameof(Letter_Failure_Body));
-                    #endregion
                 }
             }
         }
@@ -1870,9 +1783,6 @@ namespace Common.Settings.Configuration
 
             // AppSettings | Variables | OpenKlant
             TryGetConfigurations(ref counter, methodNames, variablesSettings.OpenKlant);
-
-            // AppSettings | Variables | UX Messages
-            TryGetConfigurations(ref counter, methodNames, variablesSettings.UxMessages);
 
             return $"Tested appsettings.json values: {counter}" +
                    $"{Environment.NewLine}" +

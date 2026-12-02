@@ -93,6 +93,17 @@ namespace WebQueries.MOBB.Models
         public Guid NotifyNotificationId { get; set; } = Guid.Empty;
 
         /// <summary>
+        /// The <see cref="NotifyNotificationId"/> of a failed klantcontact for a Bericht that never reached "Notify NL"
+        /// (#271), which therefore has no id of its own.
+        /// </summary>
+        /// <remarks>
+        ///   The klantcontact is looked up by partij, Bericht and kanaal before this id is compared, so one fixed value
+        ///   is enough for a redelivered CloudEvent to find the failed klantcontact it already wrote, instead of writing
+        ///   a second one.
+        /// </remarks>
+        public static readonly Guid NotSentNotificationId = Guid.AllBitsSet;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="MessageBoxNotifyReference"/> struct.
         /// </summary>
         public MessageBoxNotifyReference()

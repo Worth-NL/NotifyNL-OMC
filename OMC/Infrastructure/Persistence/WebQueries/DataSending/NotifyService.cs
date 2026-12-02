@@ -133,7 +133,7 @@ namespace WebQueries.DataSending
 
             TraceContext.Emit(channelStage, "ok", $"already sent as notification {lookup.NotificationId} ({lookup.Status}); not sent again");
 
-            return NotifySendResponse.Success();
+            return NotifySendResponse.AlreadySent();
         }
 
         /// <summary>

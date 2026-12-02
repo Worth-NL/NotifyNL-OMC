@@ -210,6 +210,7 @@ namespace WebQueries.Tests.Unit.Producten
             Assert.Multiple(() =>
             {
                 Assert.That(response.IsSuccess, Is.True);
+                Assert.That(response.IsSent, Is.True);  // Answered with 201 (#277)
 
                 VerifySendCount(Times.Once());
                 VerifyContactMomentCount(Times.Never());
@@ -277,6 +278,7 @@ namespace WebQueries.Tests.Unit.Producten
                 // An owner nobody can reach was never a reason to answer differently: the party resolved,
                 // which is all the answer was ever based on.
                 Assert.That(response.IsSuccess, Is.True);
+                Assert.That(response.IsSent, Is.False);  // Nothing handed to Notify NL: answered with 202 (#277)
 
                 VerifySendCount(Times.Never());
 
@@ -524,6 +526,7 @@ namespace WebQueries.Tests.Unit.Producten
             Assert.Multiple(() =>
             {
                 Assert.That(response.IsSuccess, Is.True);
+                Assert.That(response.IsSent, Is.False);  // Nothing new: answered with 202 (#277)
 
                 VerifySendCount(Times.Never());
                 VerifyContactMomentCount(Times.Never());

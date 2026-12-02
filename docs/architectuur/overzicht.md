@@ -52,7 +52,9 @@ Het OMC slaat geen toestand op tussen aanroepen. Elke aanroep op `/Events/Listen
 1. JWT-token valideren
 2. Event inspecteren en scenario bepalen
 3. Gegevens ophalen uit ZGW API's
-4. Notificatie versturen via NotifyNL
-5. Contactmoment terugschrijven naar OpenKlant
+4. Notificatie versturen via NotifyNL, tenzij die al eerder verstuurd was
+5. Open Notificaties antwoorden: `201` als er iets verstuurd is, `202` als er niets nieuws verstuurd is (zie [Antwoord aan Open Notificaties](../werkwijzen/scenarios/overzicht.md#antwoord-aan-open-notificaties))
+
+Ook elke afleverstatus op `/Notify/Confirm` wordt zelfstandig afgehandeld: alles wat nodig is, staat in de `reference` die het OMC bij het versturen meegaf. Het OMC schrijft dan het contactmoment terug naar OpenKlant.
 
 Dit maakt horizontale schaling mogelijk zonder shared state of sessieaffiniteit. Zie [Schaalbaarheid](schaalbaarheid.md) voor details.

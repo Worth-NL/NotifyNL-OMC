@@ -25,19 +25,32 @@ namespace WebQueries.DataSending.Models.Reponses
         public string Error { get; }
 
         /// <summary>
+        /// Whether "Notify NL" accepted a new notification: <see langword="false"/> when it had been sent before (#247),
+        /// or when the send failed.
+        /// </summary>
+        public bool IsSent { get; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="NotifySendResponse"/> struct.
         /// </summary>
-        private NotifySendResponse(bool isSuccess, string error)
+        private NotifySendResponse(bool isSuccess, string error, bool isSent = false)
         {
             this.IsSuccess = isSuccess;
             this.Error = error;
+            this.IsSent = isSent;
         }
 
         /// <summary>
-        /// Success result.
+        /// Success result: "Notify NL" accepted the notification.
         /// </summary>
         public static NotifySendResponse Success()
-            => new(true, string.Empty);
+            => new(true, string.Empty, isSent: true);
+
+        /// <summary>
+        /// Success result without sending: the notification had already been sent before (#247).
+        /// </summary>
+        public static NotifySendResponse AlreadySent()
+            => new(true, string.Empty, isSent: false);
 
         /// <summary>
         /// Failure result.

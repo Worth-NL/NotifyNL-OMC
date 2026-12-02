@@ -559,12 +559,22 @@ namespace EventsHandler
                 {
                     throw new InvalidOperationException(
                         $"{ConfigExtensions.BrpUseTestAddress} is switched on while {ConfigExtensions.AspNetCoreEnvironment} is Production (or not set). " +
-                        $"Unset {ConfigExtensions.BrpUseTestAddress}, or set {ConfigExtensions.AspNetCoreEnvironment} to e.g. \"Staging\" in a test environment.");
+                        $"Unset {ConfigExtensions.BrpUseTestAddress}, or set {ConfigExtensions.AspNetCoreEnvironment} to e.g. \"Test\" in a test environment.");
                 }
 
                 app.Logger.LogWarning(
                     "{Variable} is switched on: BRP is not called and every Berichtenbox letter goes to the Worth Systems test address. Never use this in production.",
                     ConfigExtensions.BrpUseTestAddress);
+            }
+
+            if (ConfigExtensions.IsMessageBoxLetterWithoutCoverLetterEnabled())
+            {
+                // NOTE: Worded as agreed for the Helm chart (settings.notify.messageBoxLetter.withoutCoverLetter), keep both the same
+                app.Logger.LogWarning(
+                    "{Variable} is switched on. Setting this to true will skip retrieving the proper address from the BRP and discards all information on the original bericht, " +
+                    "in favor of blindly sending PDFs to the printstraat hoping they go to the right address. This skips all WMEBV compliancy checks OMC usually carries out. " +
+                    "OMC cannot be held responsible for wrongly delivered letters and/or incorrect contactmomenten being generated if this setting is enabled since the address on the letters is out of its control.",
+                    ConfigExtensions.MessageBoxLetterWithoutCoverLetter);
             }
 
             // Serves the statically-exported dashboard (wwwroot/status, wwwroot/status/flow,

@@ -89,6 +89,27 @@ namespace WebQueries.DataSending.Clients.Interfaces
         public Task<NotifySendResponse> SendPrecompiledLetterAsync(string reference, byte[] pdfContents, string? postage = null);
 
         /// <summary>
+        /// Sends an already fully composed letter made of several PDFs, which "Notify NL" merges into one letter.
+        /// </summary>
+        /// <remarks>
+        ///   <inheritdoc cref="SendPrecompiledLetterAsync(string, byte[], string?)" path="/remarks"/>
+        ///   <para>
+        ///     NotifyNL's own extension of the precompiled letter: "contents" takes 1 to 3 PDFs, merged in this order
+        ///     into one letter, so the address window is read from the first page of the first PDF.
+        ///   </para>
+        /// </remarks>
+        /// <param name="reference">
+        ///   A unique identifier you can create if you need to. This reference
+        ///   identifies a single unique notification or a batch of notifications.
+        /// </param>
+        /// <param name="pdfContents">The raw bytes of 1 to 3 PDFs, in the order they are printed.</param>
+        /// <param name="postage">
+        ///   The postage class - "first", "second" or "economy", or <see langword="null"/> to let
+        ///   "Notify NL" apply its own default ("second").
+        /// </param>
+        public Task<NotifySendResponse> SendPrecompiledLetterAsync(string reference, IReadOnlyList<byte[]> pdfContents, string? postage = null);
+
+        /// <summary>
         /// Sends a message to a user's digital message box (e.g., Berichtenbox) asynchronously.
         /// </summary>
         /// <param name="recipient">

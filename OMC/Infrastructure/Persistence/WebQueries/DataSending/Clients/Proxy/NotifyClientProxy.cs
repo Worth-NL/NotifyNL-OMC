@@ -88,6 +88,22 @@ namespace WebQueries.DataSending.Clients.Proxy
             }
         }
 
+        /// <inheritdoc cref="INotifyClient.SendPrecompiledLetterAsync(string, IReadOnlyList{byte[]}, string?)"/>
+        async Task<NotifySendResponse> INotifyClient.SendPrecompiledLetterAsync(string reference, IReadOnlyList<byte[]> pdfContents, string? postage)
+        {
+            try
+            {
+                // NOTE: Sent as "contents"; "Notify NL" merges the PDFs into one letter. "postage" as above.
+                _ = await _notificationClient.SendPrecompiledLetterAsync(reference, pdfContents, postage!);
+
+                return NotifySendResponse.Success();
+            }
+            catch (NotifyClientException exception)  // On failure this method is throwing exception
+            {
+                return NotifySendResponse.Failure(exception.Message);
+            }
+        }
+
         /// <inheritdoc cref="INotifyClient.SendMessageBoxNotificationAsync"/>
         async Task<NotifySendResponse> INotifyClient.SendMessageBoxNotificationAsync(
             string recipient,

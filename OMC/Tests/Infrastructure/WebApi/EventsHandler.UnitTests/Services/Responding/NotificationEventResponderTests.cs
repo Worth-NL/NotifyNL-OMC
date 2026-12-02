@@ -61,6 +61,8 @@ namespace EventsHandler.Tests.Unit.Services.Responding
         private static IEnumerable<
             (string Id, ProcessingResult Result, ProcessingStatus Status, HttpStatusCode Code, int ObjResultCode, string ObjResultName, string Description, string Content)> GetTestResults()
         {
+            // Handed on to "Notify NL": 201, like a klantcontact on /Notify/Confirm (#277)
+            yield return ("#0", ProcessingResult.Sent(TestDescription, TestJson, s_infoDetails), ProcessingStatus.Sent, HttpStatusCode.Created, 201, nameof(SimpleDetails), $"{TestDescription} | Notification: {TestJson}.", $"{{ Message = {TestMessage} }}");
             yield return ("#1", ProcessingResult.Success(TestDescription, TestJson, s_infoDetails), ProcessingStatus.Success, HttpStatusCode.Accepted, 202, nameof(SimpleDetails), $"{TestDescription} | Notification: {TestJson}.", $"{{ Message = {TestMessage} }}");
             yield return ("#2", ProcessingResult.Skipped(TestDescription, TestJson, s_infoDetails), ProcessingStatus.Skipped, HttpStatusCode.PartialContent, 206, nameof(SimpleDetails), $"{TestDescription} | Notification: {TestJson}.", $"{{ Message = {TestMessage} }}");
             yield return ("#3", ProcessingResult.Aborted(TestDescription, TestJson, s_errorDetails), ProcessingStatus.Aborted, HttpStatusCode.PartialContent, 206, nameof(SimpleDetails), $"{TestDescription} | Notification: {TestJson}.", $"{{ Message = {TestMessage} }}");

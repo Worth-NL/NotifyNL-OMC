@@ -127,12 +127,12 @@ Er wordt één klantcontact per eigenaar geregistreerd, elk met een eigen `betro
 
 | Uitkomst | Wanneer geregistreerd | Inhoud |
 |---|---|---|
-| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de `VARIABLES_UXMESSAGES_EMAIL_FAILURE_*`-teksten, gevolgd door de regel `Reden: Er is geen e-mailadres bekend om deze notificatie naar te versturen.` |
+| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de vaste teksten voor een mislukte e-mail, gevolgd door de regel `Reden: Er is geen e-mailadres bekend om deze notificatie naar te versturen.` |
 | NotifyNL weigerde de verzending of gaf een fout | Direct | Mislukt contactmoment, idem, met de foutmelding van NotifyNL (of van de uitzondering) als `Reden:` |
-| Verzending geaccepteerd, maar niet afgeleverd (permanente, tijdelijke of technische fout) | Later, vanuit de afleverstatus-callback | Mislukt contactmoment met de `VARIABLES_UXMESSAGES_EMAIL_FAILURE_*`-teksten en de `Reden:` die bij de bezorgstatus hoort |
+| Verzending geaccepteerd, maar niet afgeleverd (permanente, tijdelijke of technische fout) | Later, vanuit de afleverstatus-callback | Mislukt contactmoment met de vaste teksten voor een mislukte e-mail en de `Reden:` die bij de bezorgstatus hoort |
 | Verzending geaccepteerd en afgeleverd | Later, vanuit de afleverstatus-callback | Onderwerp en inhoud worden met het notificatie-ID teruggehaald bij NotifyNL, zodat wordt vastgelegd wat de eigenaar daadwerkelijk ontvangen heeft |
 
-De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen callback en is er niets om terug te halen — vandaar de terugval op de geconfigureerde UxMessages-teksten.
+De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen callback en is er niets om terug te halen — vandaar de terugval op de vaste teksten.
 
 ---
 
@@ -140,7 +140,8 @@ De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen cal
 
 | Situatie | Statuscode | Herlevering door Open Notificaties |
 |---|---|---|
-| Alle controles geslaagd | `202 Accepted` | Nee |
+| Alle controles geslaagd, en minstens één eigenaar nu aan NotifyNL gegeven | `201 Created` | Nee |
+| Alle controles geslaagd, maar niemand nu aan NotifyNL gegeven (al eerder verstuurd, of elke verzending mislukt) | `202 Accepted` | Nee |
 | Open Product niet geconfigureerd (`ZGW_ENDPOINT_OPENPRODUCTEN` leeg) | `206 Partial Content` | Nee |
 | Product bestaat niet meer (404 bij Open Product) | `206 Partial Content` | Nee |
 | Producttype niet op de whitelist | `206 Partial Content` | Nee |
@@ -151,9 +152,9 @@ De twee directe mislukkingen bereiken NotifyNL nooit, dus daarvoor komt geen cal
 | Open Product of OpenKlant onbereikbaar of foutief tijdens fase 1 | `412 Precondition Failed` | Ja |
 | `resourceUrl` staat niet op de host van `ZGW_ENDPOINT_OPENPRODUCTEN` | `412 Precondition Failed` | Ja |
 | `NOTIFY_TEMPLATEID_EMAIL_PRODUCTCREATED` ontbreekt voor een product dat verstuurd zou worden | `412 Precondition Failed` | Ja |
-| Verzending of registratie mislukt in fase 2 | `202 Accepted` | Nee — vastgelegd als mislukt contactmoment |
+| Verzending of registratie mislukt in fase 2 | `201` of `202`, zoals hierboven | Nee — vastgelegd als mislukt contactmoment |
 
-De laatste regel is de belangrijkste: **een eigenaar zonder e-mailadres, of een verzending die NotifyNL weigert, levert nog steeds een `202` op.** Heeft een product drie eigenaren die alle drie een partij hebben maar geen van drieën een e-mailadres, dan is dat een `202` met drie mislukte contactmomenten.
+De laatste regel is de belangrijkste: **een eigenaar zonder e-mailadres, of een verzending die NotifyNL weigert, levert nooit een fout op.** Heeft een product drie eigenaren die alle drie een partij hebben maar geen van drieën een e-mailadres, dan is dat een `202` met drie mislukte contactmomenten. Kreeg één van de drie de e-mail wel, dan is het een `201`.
 
 ---
 
@@ -231,7 +232,5 @@ Elke eigenaar krijgt zijn eigen set waarden; er wordt geen personalisatie tussen
 | `NOTIFY_TEMPLATEID_EMAIL_PRODUCTCREATED` | Template-UUID voor de e-mail aan de eigenaar |
 | `VARIABLES_OPENKLANT_CODEOBJECTTYPE_PRODUCT` | `codeObjecttype` van het `onderwerpobject` op het klantcontact (standaard: `product`) |
 | `VARIABLES_OPENKLANT_CODEREGISTER_PRODUCT` | `codeRegister` van het `onderwerpobject` (standaard: `open-product`) |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_SUBJECT` | Terugvalonderwerp bij een mislukt contactmoment |
-| `VARIABLES_UXMESSAGES_EMAIL_FAILURE_BODY` | Terugvalinhoud bij een mislukt contactmoment |
 
 Zie [Omgevingsvariabelen](../../configuratie/omgevingsvariabelen.md) voor de volledige lijst.

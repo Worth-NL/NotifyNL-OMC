@@ -82,12 +82,31 @@ namespace Common.Settings.Extensions
             => IsSwitchedOn(Environment.GetEnvironmentVariable(BrpUseTestAddress));
 
         /// <summary>
+        /// Sends the Berichtenbox letter without an oplegbrief, provided via the "BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF"
+        /// environment variable (#273).
+        /// </summary>
+        /// <remarks>
+        ///   Off unless set to "true" (or "1"). When on, a letter for a Bericht with attachments is its attachment PDF
+        ///   itself ("Notify NL" merges two into one), sent as a precompiled letter instead of through the
+        ///   "NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX" template. BRP is then not called: "Notify NL" reads the address from
+        ///   the address window of the PDF, so het OMC cannot guarantee the letter reaches the right address. A Bericht
+        ///   without attachments gets no letter at all: a failed klantcontact says why, for manual follow-up.
+        /// </remarks>
+        public static string MessageBoxLetterWithoutCoverLetter => "BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF";
+
+        /// <summary>
+        /// Whether <see cref="MessageBoxLetterWithoutCoverLetter"/> is switched on for this environment.
+        /// </summary>
+        public static bool IsMessageBoxLetterWithoutCoverLetterEnabled()
+            => IsSwitchedOn(Environment.GetEnvironmentVariable(MessageBoxLetterWithoutCoverLetter));
+
+        /// <summary>
         /// Whether this OMC runs in production, according to <see cref="AspNetCoreEnvironment"/>.
         /// </summary>
         /// <remarks>
         ///   "Production" (case-insensitive) or unset is production: ASP.NET Core itself runs as "Production" when the
         ///   variable is not set. A test environment that uses <see cref="BrpUseTestAddress"/> has to set another value,
-        ///   e.g. "Staging".
+        ///   e.g. "Test".
         /// </remarks>
         public static bool IsProductionEnvironment()
         {

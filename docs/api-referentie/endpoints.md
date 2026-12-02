@@ -17,8 +17,8 @@ Het primaire eindpunt dat events ontvangt van Open Notificaties.
 
 | Code | Betekenis |
 |---|---|
-| `200 OK` | Event verwerkt (inclusief overgeslagen events) |
-| `202 Accepted` | Event ontvangen, wordt asynchroon verwerkt |
+| `201 Created` | Event verwerkt en doorgegeven: het OMC heeft een notificatie aan NotifyNL gegeven (e-mail, sms, brief, Berichtenbox, printstraat), een KTO aan de KTO-aanbieder, of een berichtobject in Objecten aangemaakt. Net als bij `/Notify/Confirm`, waar `201` betekent dat er een klantcontact is aangemaakt |
+| `202 Accepted` | Event verwerkt, maar niets nieuws verstuurd: het was al eerder verstuurd (zie [Nooit twee keer versturen](../werkwijzen/scenarios/berichtenbox-mobb.md#nooit-twee-keer-versturen)), een Berichtenbox-bericht dat geen actie vraagt, of een bericht dat niet verstuurd is waarvoor een mislukt klantcontact is geregistreerd |
 | `206 Partial Content` | Event bewust niet verwerkt en **niet** opnieuw aanbieden: een testping van Open Notificaties (verwacht gedrag), of een event dat niet tot een notificatie leidt — bijv. zaaktype/producttype niet op de whitelist, of geen partij in OpenKlant voor het BSN, KVK-nummer of de partij-id. De reden staat in het antwoord |
 | `400 Bad Request` | Ongeldig event-formaat |
 | `401 Unauthorized` | Ontbrekend of ongeldig JWT-token |
@@ -72,9 +72,10 @@ Ontvangt afleverstatusberichten van NotifyNL.
 
 | Code | Betekenis |
 |---|---|
-| `200 OK` | Afleverstatus verwerkt, contactmoment geschreven |
-| `400 Bad Request` | Ongeldige callback-payload |
+| `201 Created` | Definitieve afleverstatus (afgeleverd of mislukt) verwerkt en klantcontact geregistreerd |
+| `202 Accepted` | Callback ontvangen, niets geregistreerd: een tussentijdse status, of een callback zonder `reference` |
 | `401 Unauthorized` | Ontbrekend of ongeldig JWT-token |
+| `500 Internal Server Error` | Het klantcontact kon niet worden geregistreerd; NotifyNL biedt de callback opnieuw aan |
 
 ---
 

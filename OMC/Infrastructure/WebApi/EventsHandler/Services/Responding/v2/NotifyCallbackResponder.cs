@@ -1,5 +1,6 @@
 ﻿// © 2024, Worth Systems.
 
+using Common.Constants;
 using Common.Extensions;
 using Common.Models.Responses;
 using Common.Settings.Configuration;
@@ -11,6 +12,7 @@ using WebQueries.DataSending.Clients.Factories;
 using WebQueries.DataSending.Interfaces;
 using WebQueries.DataSending.Models.DTOs;
 using WebQueries.DataSending.Models.Reponses;
+using WebQueries.Exceptions;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.Print.Interfaces;
 using WebQueries.Print.Models;
@@ -25,6 +27,7 @@ using ZgwModels.Mapping.Enums.NotificatieApi;
 using ZgwModels.Mapping.Enums.NotifyNL;
 using ZgwModels.Mapping.Models.POCOs.NotificatieApi;
 using ZgwModels.Mapping.Models.POCOs.NotifyNL;
+using ZgwModels.Mapping.Models.POCOs.OpenVtb;
 using ZgwModels.Serialization.Interfaces;
 
 namespace EventsHandler.Services.Responding.v2
@@ -172,9 +175,9 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 callback.Recipient,
                 messages: [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageBody(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Body : string.Empty),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty
@@ -211,9 +214,9 @@ namespace EventsHandler.Services.Responding.v2
                     // e-mail and SMS paths resolve it.
                     reference.Subject.IsNotNullOrEmpty()
                         ? reference.Subject
-                        : DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                        : DetermineUserMessageSubject(feedbackType, notificationMethod,
                             notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageBody(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Body : string.Empty),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty
@@ -346,10 +349,10 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 messages:
                 [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
+                    DetermineUserMessageSubject(feedbackType, notificationMethod,
                         notificationData.IsSuccess ? notificationData.Subject : string.Empty),
                     AppendFailureReason(
-                        DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
+                        DetermineUserMessageBody(feedbackType, notificationMethod,
                             notificationData.IsSuccess ? notificationData.Body : string.Empty),
                         feedbackType, callback.Status),
                     feedbackType == FeedbackTypes.Success ? True : False,
@@ -410,7 +413,8 @@ namespace EventsHandler.Services.Responding.v2
         ///     The fallback runs before the contactmoment is registered, so the contactmoment can say whether OMC
         ///     really took further action ("verdereActieOndernomen"): only when the next channel was handed to
         ///     "Notify NL". A fallback that fails on the spot - no BRP address, a refused letter, a recipient that
-        ///     does not resolve again - leaves "false", the record that calls for manual follow-up.
+        ///     does not resolve again - leaves "false", the record that calls for manual follow-up. When the letter
+        ///     was not sent because an attachment could not be fetched, the body also names that document (#271).
         ///   </para>
         ///   <para>
         ///     The HTTP response still reflects whether the registration itself succeeded. When it failed,
@@ -429,22 +433,61 @@ namespace EventsHandler.Services.Responding.v2
 
             NotificationData notificationData = await GetObjectScenarioNotificationDataAsync(notificationMethod, callback.Id);
 
-            bool furtherActionTaken = feedbackType == FeedbackTypes.Failure &&
-                                      await ContinueMessageBoxFallbackAsync(reference, notificationMethod);
+            (string subject, string body) = feedbackType == FeedbackTypes.Success && notificationMethod == NotifyMethods.Mobb
+                ? await GetDeliveredBerichtContentAsync(reference.MessageId)
+                : (notificationData.IsSuccess ? notificationData.Subject : string.Empty,
+                   notificationData.IsSuccess ? notificationData.Body : string.Empty);
+
+            (bool furtherActionTaken, string? followUpNote) = feedbackType == FeedbackTypes.Failure
+                ? await ContinueMessageBoxFallbackAsync(reference, notificationMethod)
+                : (false, null);
 
             return await _telemetry.ReportMessageBoxCompletionAsync(
                 reference,
                 notificationMethod,
                 callback.Recipient,
                 messages: [
-                    DetermineUserMessageSubject(_configuration, feedbackType, notificationMethod,
-                        notificationData.IsSuccess ? notificationData.Subject : string.Empty),
-                    DetermineUserMessageBody(_configuration, feedbackType, notificationMethod,
-                        notificationData.IsSuccess ? notificationData.Body : string.Empty),
+                    DetermineUserMessageSubject(feedbackType, notificationMethod, subject),
+                    AppendFollowUpNote(
+                        DetermineUserMessageBody(feedbackType, notificationMethod, body),
+                        followUpNote),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty,
                     furtherActionTaken ? True : False
                 ]);
+        }
+
+        /// <summary>
+        /// The subject and text of a Bericht delivered to the Berichtenbox, fetched from "Open VTB" again for its
+        /// klantcontact.
+        /// </summary>
+        /// <remarks>
+        ///   "Notify NL" does not keep the content of a Berichtenbox message: the body it returns is a placeholder
+        ///   saying so, which every such klantcontact used to show (#280).
+        ///   <para>
+        ///     Never throws: when the Bericht cannot be fetched, both are empty, so the klantcontact gets the fixed
+        ///     Berichtenbox texts rather than not being registered at all.
+        ///   </para>
+        /// </remarks>
+        private async Task<(string Subject, string Body)> GetDeliveredBerichtContentAsync(Guid messageId)
+        {
+            try
+            {
+                VtbMessage message = await _messageBoxScenario.GetMessageAsync(messageId);
+
+                return (message.Subject, message.MessageText);
+            }
+            catch (Exception exception)
+            {
+                OmcController.LogApiResponse(
+                    LogLevel.Warning,
+                    new ObjectResult(new { message = $"[MOBB callback] Message {messageId}: could not fetch the Bericht from Open VTB for its klantcontact, using the fixed texts: {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (string.Empty, string.Empty);
+            }
         }
 
         /// <summary>
@@ -453,10 +496,15 @@ namespace EventsHandler.Services.Responding.v2
         /// callback's own HTTP response to Notify NL.
         /// </summary>
         /// <returns>
-        ///   <see langword="true"/> when the next channel was handed to "Notify NL" (now or by an earlier attempt);
-        ///   <see langword="false"/> when no channel is left or the attempt failed.
+        ///   FurtherActionTaken: <see langword="true"/> when the next channel was handed to "Notify NL" (now or by an
+        ///   earlier attempt); <see langword="false"/> when no channel is left or the attempt failed.
+        ///   <para>
+        ///     FollowUpNote: why the next channel was not sent, for the employee who follows the klantcontact up;
+        ///     <see langword="null"/> when there is nothing to add.
+        ///   </para>
         /// </returns>
-        private async Task<bool> ContinueMessageBoxFallbackAsync(MessageBoxNotifyReference reference, NotifyMethods failedChannel)
+        private async Task<(bool FurtherActionTaken, string? FollowUpNote)> ContinueMessageBoxFallbackAsync(
+            MessageBoxNotifyReference reference, NotifyMethods failedChannel)
         {
             try
             {
@@ -471,7 +519,34 @@ namespace EventsHandler.Services.Responding.v2
                             : StatusCodes.Status201Created
                     });
 
-                return fallbackResult.IsSuccess;
+                return (fallbackResult.IsSuccess, null);
+            }
+            catch (AttachmentUnavailableException exception)
+            {
+                // NOTE: A letter never goes out without its attachments, and nothing delivers a delivery receipt's
+                //       fallback again. So no letter: the klantcontact names the attachment and the reason instead,
+                //       for manual follow-up (#271). Whether the failure may pass or not makes no difference here.
+                OmcController.LogApiResponse(
+                    LogLevel.Error,
+                    new ObjectResult(new { message = $"[MOBB fallback] Letter not sent: {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (false, $"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.Attachment, exception.Reason)}");
+            }
+            catch (LetterNotSentException exception)
+            {
+                // NOTE: Same as above for any other reason a retry will not change, e.g. a letter without an oplegbrief
+                //       for a Bericht without attachments (#273): the klantcontact says why, for manual follow-up.
+                OmcController.LogApiResponse(
+                    LogLevel.Error,
+                    new ObjectResult(new { message = $"[MOBB fallback] {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (false, $"Vervolg: {exception.FollowUpNote}");
             }
             catch (Exception exception)
             {
@@ -482,8 +557,32 @@ namespace EventsHandler.Services.Responding.v2
                         StatusCode = StatusCodes.Status500InternalServerError
                     });
 
-                return false;
+                return (false, null);
             }
+        }
+
+        /// <summary>
+        /// Adds why the next channel of a MOBB Bericht was not sent to the body of the klantcontact.
+        /// </summary>
+        /// <remarks>
+        ///   Like <see cref="AppendFailureReason"/>, the body is cut, not the note, so the note always fits
+        ///   <see cref="ContactMomentContent.MaxLength"/> whole.
+        /// </remarks>
+        internal static string AppendFollowUpNote(string body, string? followUpNote)
+        {
+            if (string.IsNullOrWhiteSpace(followUpNote))
+            {
+                return body;
+            }
+
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                return followUpNote;
+            }
+
+            string suffix = $"\n\n{followUpNote}";
+
+            return $"{ContactMomentContent.Truncate(body, ContactMomentContent.MaxLength - suffix.Length)}{suffix}";
         }
 
         private void LogContactRegistration(DeliveryReceipt callback, FeedbackTypes feedbackType)
@@ -513,18 +612,19 @@ namespace EventsHandler.Services.Responding.v2
             }
         }
 
-        private static string DetermineUserMessageSubject(
-            OmcConfiguration configuration, FeedbackTypes feedbackType, NotifyMethods notificationMethod, string subject)
+        internal static string DetermineUserMessageSubject(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string subject)
         {
             return feedbackType switch
             {
                 FeedbackTypes.Success =>
-                    subject == string.Empty
+                    string.IsNullOrEmpty(subject)  // Notify NL returns no subject (null) for an SMS
                         ? notificationMethod switch
                         {
-                            NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Success_Subject(),
-                            NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Success_Subject(),
-                            NotifyMethods.Letter => configuration.AppSettings.Variables.UxMessages.Letter_Success_Body(),
+                            NotifyMethods.Email => UxMessages.Email.SuccessSubject,
+                            NotifyMethods.Sms => UxMessages.Sms.SuccessSubject,
+                            NotifyMethods.Letter => UxMessages.Letter.SuccessSubject,
+                            NotifyMethods.Mobb => UxMessages.Mobb.SuccessSubject,
                             _ => string.Empty
                         }
                         : subject  // Use the subject from the original notification if available
@@ -533,9 +633,10 @@ namespace EventsHandler.Services.Responding.v2
                 FeedbackTypes.Failure =>
                     notificationMethod switch
                     {
-                        NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Failure_Subject(),
-                        NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Failure_Subject(),
-                        NotifyMethods.Letter => configuration.AppSettings.Variables.UxMessages.Letter_Failure_Body(),
+                        NotifyMethods.Email => UxMessages.Email.FailureSubject,
+                        NotifyMethods.Sms => UxMessages.Sms.FailureSubject,
+                        NotifyMethods.Letter => UxMessages.Letter.FailureSubject,
+                        NotifyMethods.Mobb => UxMessages.Mobb.FailureSubject,
                         _ => string.Empty
                     },
 
@@ -543,17 +644,19 @@ namespace EventsHandler.Services.Responding.v2
             };
         }
 
-        private static string DetermineUserMessageBody(
-            OmcConfiguration configuration, FeedbackTypes feedbackType, NotifyMethods notificationMethod, string body)
+        internal static string DetermineUserMessageBody(
+            FeedbackTypes feedbackType, NotifyMethods notificationMethod, string body)
         {
             return feedbackType switch
             {
                 FeedbackTypes.Success =>
-                    body == string.Empty
+                    string.IsNullOrEmpty(body)
                         ? notificationMethod switch
                         {
-                            NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Success_Body(),
-                            NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Success_Body(),
+                            NotifyMethods.Email => UxMessages.Email.SuccessBody,
+                            NotifyMethods.Sms => UxMessages.Sms.SuccessBody,
+                            NotifyMethods.Letter => UxMessages.Letter.SuccessBody,
+                            NotifyMethods.Mobb => UxMessages.Mobb.SuccessBody,
                             _ => string.Empty
                         }
                         : body  // Use the body from the original notification if available
@@ -561,8 +664,10 @@ namespace EventsHandler.Services.Responding.v2
                 FeedbackTypes.Failure =>
                     notificationMethod switch
                     {
-                        NotifyMethods.Email => configuration.AppSettings.Variables.UxMessages.Email_Failure_Body(),
-                        NotifyMethods.Sms => configuration.AppSettings.Variables.UxMessages.SMS_Failure_Body(),
+                        NotifyMethods.Email => UxMessages.Email.FailureBody,
+                        NotifyMethods.Sms => UxMessages.Sms.FailureBody,
+                        NotifyMethods.Letter => UxMessages.Letter.FailureBody,
+                        NotifyMethods.Mobb => UxMessages.Mobb.FailureBody,
                         _ => string.Empty
                     },
 
