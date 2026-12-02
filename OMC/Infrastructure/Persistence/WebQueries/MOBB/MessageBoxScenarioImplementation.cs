@@ -452,6 +452,14 @@ namespace WebQueries.MOBB
             _logger.LogInformation("Message {MessageId}: attempting letter fallback (was notificatie failed: {WasGefaaldeNotificatie}).",
                 messageUuid, wasGefaaldeNotificatie);
 
+            // A gemeente that switched the oplegbrief off gets the attachment itself as the letter (#273), never the
+            // template letter below - also not for a Bericht without attachments, which then is not sent at all.
+            if (ConfigExtensions.IsMessageBoxLetterWithoutCoverLetterEnabled())
+            {
+                return await SendLetterWithoutCoverLetterAsync(
+                    cloudEvent, messageUuid, partyId, messageData, queryContext, wasGefaaldeNotificatie, isRedelivered);
+            }
+
             Adressering? adressering;
 
             TraceContext.Emit("brp", "start", "Attempting to retrieve the address for the letter");
@@ -568,6 +576,98 @@ namespace WebQueries.MOBB
         }
 
         /// <summary>
+        /// Letter fallback without an oplegbrief (#273): the Bericht's attachment is the letter itself, sent as a
+        /// precompiled letter instead of through the <c>MessageBoxLetter</c> template.
+        /// </summary>
+        /// <remarks>
+        ///   Only with <see cref="ConfigExtensions.MessageBoxLetterWithoutCoverLetter"/> switched on. With two attachments,
+        ///   both PDFs are sent and "Notify NL" merges them into one letter, in the Bericht's order, so the address window
+        ///   is read from the first attachment.
+        ///   <para>
+        ///     A Bericht without attachments has nothing to print as the letter, and the gemeente chose not to send the
+        ///     template letter. So no letter is sent: like an attachment that cannot be used, a failed klantcontact says
+        ///     why, for manual follow-up.
+        ///   </para>
+        ///   <para>
+        ///     BRP is not called: a precompiled letter has no separate address, "Notify NL" reads it from the address
+        ///     window of the PDF. So het OMC cannot guarantee the letter reaches the right address; a PDF without a
+        ///     readable address comes back from "Notify NL" as "validation-failed", which becomes a failed klantcontact
+        ///     through the delivery receipt.
+        ///   </para>
+        ///   <para>
+        ///     Everything else is as for the template letter: never without its attachments, the check against sending
+        ///     twice, and the klantcontact from the delivery receipt.
+        ///   </para>
+        /// </remarks>
+        private async Task<HttpRequestResponse> SendLetterWithoutCoverLetterAsync(
+            JsonElement cloudEvent, Guid messageUuid, Guid partyId, VtbMessage messageData, IQueryContext queryContext,
+            bool wasGefaaldeNotificatie, bool isRedelivered)
+        {
+            _logger.LogInformation(
+                "Message {MessageId}: {Variable} is switched on; sending the attachment as the letter, without an oplegbrief and without calling BRP.",
+                messageUuid, ConfigExtensions.MessageBoxLetterWithoutCoverLetter);
+            if (messageData.Attachments is not { Length: > 0 })
+            {
+                const string reason = "the Bericht has no attachment to send as the letter without an oplegbrief";
+
+                // Delivery-receipt path: nothing delivers this again, so the klantcontact of the failed delivery says why
+                if (!isRedelivered)
+                {
+                    throw new LetterNotSentException($"Letter not sent: {reason}.", UxMessages.Mobb.LetterNotSentNoAttachment);
+                }
+
+                return await RegisterFailedKlantcontactAsync(
+                    messageUuid, partyId, messageData, NotifyMethods.Letter, wasGefaaldeNotificatie,
+                    UxMessages.Mobb.LetterNotSentNoAttachment, $"letter not sent: {reason}");
+            }
+
+            TraceContext.Emit("brp", "ok", $"not called ({ConfigExtensions.MessageBoxLetterWithoutCoverLetter}): the address comes from the PDF");
+
+            // NOTE: Never without its attachments (#271): handled like the template letter - see SendLetterFallbackAsync
+            List<SingularInformationObject> documents;
+            try
+            {
+                documents = await FetchAttachmentsWithTraceAsync(queryContext, messageData.Attachments, requireFilename: false);
+            }
+            catch (AttachmentUnavailableException exception) when (isRedelivered && exception.IsPermanent)
+            {
+                return await RegisterNotSentAsync(messageUuid, partyId, messageData, NotifyMethods.Letter, wasGefaaldeNotificatie, exception);
+            }
+
+            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
+
+            INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
+
+            if (await CheckNotAlreadySentAsync(notifyClient, reference, NotifyMethods.Letter, messageUuid, "notify-post") is { } alreadyHandled)
+            {
+                return alreadyHandled;
+            }
+
+            // The Documenten API hands back Base64; the precompiled letter takes the raw bytes, like the printstraat
+            List<byte[]> pdfContents = documents
+                .Select(document => Convert.FromBase64String(document.Content!))
+                .ToList();
+
+            NotifySendResponse sendResponse = await notifyClient.SendPrecompiledLetterAsync(reference, pdfContents);
+
+            if (sendResponse.IsFailure)
+            {
+                // Same as the template letter: the last channel, so no further fallback
+                _logger.LogWarning(
+                    "Message {MessageId}: letter without oplegbrief REJECTED synchronously ({Error}); no further fallback channel exists for this Bericht.",
+                    messageUuid, sendResponse.Error);
+                TraceContext.Emit("notify-post", "fail", $"rejected by Notify NL, no fallback left: {sendResponse.Error}");
+                return HttpRequestResponse.Failure($"Letter without oplegbrief rejected: {sendResponse.Error}");
+            }
+
+            _logger.LogInformation("Message {MessageId}: letter without oplegbrief accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
+            TraceContext.Emit("notify-post", "ok", "letter without oplegbrief accepted by Notify NL");
+
+            return HttpRequestResponse.Sent(
+                $"Letter without oplegbrief sent as a precompiled letter. Attachments: {documents.Count}");
+        }
+
+        /// <summary>
         /// Registers a failed klantcontact for a Bericht that is not placed in the Berichtenbox or sent as a letter,
         /// because one of its attachments cannot be used and trying again will not change that (#271).
         /// </summary>
@@ -593,9 +693,42 @@ namespace WebQueries.MOBB
             string what = mobb ? "Bericht not placed in the Berichtenbox" : "letter not sent";
 
             _logger.LogError(exception,
-                "Message {MessageId}: {What}, {Attachment} cannot be used ({Reason}) and trying again will not change that; registering a failed klantcontact for manual follow-up.",
+                "Message {MessageId}: {What}, {Attachment} cannot be used ({Reason}) and trying again will not change that.",
                 messageUuid, what, exception.Attachment, exception.Reason);
-            TraceContext.Emit(mobb ? "berichtenbox" : "notify-post", "abort", $"{what}: {exception.Attachment} cannot be used: {exception.Reason}");
+
+            return await RegisterFailedKlantcontactAsync(
+                messageUuid, partyId, messageData, channel, wasGefaaldeNotificatie,
+                string.Format(
+                    mobb ? UxMessages.Mobb.NotSentAttachmentUnavailable : UxMessages.Mobb.LetterNotSentAttachmentUnavailable,
+                    exception.Attachment, exception.Reason),
+                $"{what}: {exception.Attachment} cannot be used: {exception.Reason}");
+        }
+
+        /// <summary>
+        /// Registers a failed klantcontact with "verdereActieOndernomen" false, for a Bericht that is not sent through
+        /// <paramref name="channel"/> for a reason that trying again will not change.
+        /// </summary>
+        /// <remarks>
+        ///   Success once registered, so Open Notificaties does not deliver the CloudEvent again for nothing. A failed
+        ///   registration returns a failure, so it does deliver again and the registration is retried.
+        /// </remarks>
+        /// <param name="messageUuid">The UUID of the VTB message (Bericht).</param>
+        /// <param name="partyId">The resolved OpenKlant party GUID.</param>
+        /// <param name="messageData">The Bericht itself.</param>
+        /// <param name="channel">The channel that is not sent: <see cref="NotifyMethods.Mobb"/> or <see cref="NotifyMethods.Letter"/>.</param>
+        /// <param name="wasGefaaldeNotificatie">Whether a failed e-mail came before the letter that is not sent.</param>
+        /// <param name="body">Why it was not sent, in Dutch: the body of the klantcontact.</param>
+        /// <param name="description">Why it was not sent, for the logs, the trace and the response.</param>
+        private async Task<HttpRequestResponse> RegisterFailedKlantcontactAsync(
+            Guid messageUuid, Guid partyId, VtbMessage messageData, NotifyMethods channel, bool wasGefaaldeNotificatie,
+            string body, string description)
+        {
+            bool mobb = channel == NotifyMethods.Mobb;
+
+            _logger.LogError(
+                "Message {MessageId}: {Description}; registering a failed klantcontact for manual follow-up.",
+                messageUuid, description);
+            TraceContext.Emit(mobb ? "berichtenbox" : "notify-post", "abort", description);
 
             var reference = new MessageBoxNotifyReference
             {
@@ -614,18 +747,16 @@ namespace WebQueries.MOBB
                 channel,
                 string.Empty,
                 mobb ? UxMessages.Mobb.FailureSubject : UxMessages.Letter.FailureSubject,
-                string.Format(
-                    mobb ? UxMessages.Mobb.NotSentAttachmentUnavailable : UxMessages.Mobb.LetterNotSentAttachmentUnavailable,
-                    exception.Attachment, exception.Reason),
+                body,
                 "false",       // indicatieContactGelukt
                 string.Empty,  // plaatsgevondenOp: now
                 "false");      // verdereActieOndernomen: for manual follow-up
 
             return registration.IsSuccess
                 ? HttpRequestResponse.Success(
-                    $"{what}: {exception.Message}; failed klantcontact registered for manual follow-up.")
+                    $"{description}; failed klantcontact registered for manual follow-up.")
                 : HttpRequestResponse.Failure(
-                    $"{what}: {exception.Message}, and the failed klantcontact could not be registered: {registration.JsonResponse}");
+                    $"{description}, and the failed klantcontact could not be registered: {registration.JsonResponse}");
         }
 
         /// <summary>

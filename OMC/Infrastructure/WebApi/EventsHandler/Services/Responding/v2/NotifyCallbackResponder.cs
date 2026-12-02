@@ -498,6 +498,19 @@ namespace EventsHandler.Services.Responding.v2
 
                 return (false, $"Vervolg: {string.Format(UxMessages.Mobb.LetterNotSentAttachmentUnavailable, exception.Attachment, exception.Reason)}");
             }
+            catch (LetterNotSentException exception)
+            {
+                // NOTE: Same as above for any other reason a retry will not change, e.g. a letter without an oplegbrief
+                //       for a Bericht without attachments (#273): the klantcontact says why, for manual follow-up.
+                OmcController.LogApiResponse(
+                    LogLevel.Error,
+                    new ObjectResult(new { message = $"[MOBB fallback] {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (false, $"Vervolg: {exception.FollowUpNote}");
+            }
             catch (Exception exception)
             {
                 OmcController.LogApiResponse(

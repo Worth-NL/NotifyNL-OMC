@@ -155,6 +155,17 @@ Personalisatie-velden (bevestigd tegen een live 400-respons van de template zelf
 
 Mislukt de brief-verzending (synchroon of via callback), dan bestaat er geen verdere terugval — dit is het laatste kanaal in de keten.
 
+#### Brief zonder oplegbrief
+
+Een gemeente die geen oplegbrief wil, zet `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF` aan (standaard uit, dus voor de overige gemeenten verandert er niets). De brief voor een bericht **met** bijlagen is dan de bijlage zelf:
+
+- Het OMC stuurt de PDF('s) naar het **precompiled**-endpoint van NotifyNL, net als de printstraat, in plaats van via `NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX`. Er wordt dus geen oplegbrief gegenereerd en er is geen personalisatie.
+- Heeft het bericht twee bijlagen, dan stuurt het OMC ze allebei mee (`contents`) en voegt NotifyNL ze in de volgorde van het bericht samen tot één brief.
+- Een bericht **zonder** bijlagen heeft niets om als brief te drukken. Het krijgt **geen** brief, ook niet de brief met oplegbrief hierboven: de gemeente heeft gekozen voor brieven zonder oplegbrief. In plaats daarvan registreert het OMC een mislukt klantcontact (kanaal brief) met de reden en `verdereActieOndernomen` op `false`, zodat een medewerker het handmatig kan oppakken. Gebeurt dit na een mislukte e-mail (via de afleverstatus), dan staat de reden in het klantcontact van die mislukte e-mail.
+- Verder blijft alles hetzelfde: nooit zonder bijlagen (zie [Bijlagen](#bijlagen)), niet twee keer versturen, en het klantcontact via de afleverstatus.
+
+> ⚠️ **Het OMC roept BRP dan niet aan en kan niet garanderen dat de brief goed aankomt.** Een precompiled brief heeft geen apart adres: NotifyNL leest het uit het adresvenster op de eerste pagina van de eerste bijlage. De gemeente moet zorgen dat die bijlage een drukklare brief is met het juiste adres van de burger. Ontbreekt het adres of is het niet leesbaar, dan keurt NotifyNL de brief af (`validation-failed`) en volgt er een mislukt klantcontact. Een verkeerd of verouderd adres merkt het OMC niet op. Bij het opstarten komt er een waarschuwing in de log.
+
 ---
 
 ## Contactmoment-registratie

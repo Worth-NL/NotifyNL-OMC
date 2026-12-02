@@ -129,6 +129,15 @@ namespace Common.Constants
                 "De brief is niet verstuurd, omdat {0} niet kon worden gebruikt: {1}. Handmatige opvolging nodig.";
 
             /// <summary>
+            /// Why a letter was not sent: the letter goes without an oplegbrief, so it is the Bericht's attachment itself,
+            /// and the Bericht has none (#273). The body of the failed klantcontact of the letter itself, or added to the
+            /// one of the failed delivery it should have followed.
+            /// </summary>
+            public const string LetterNotSentNoAttachment =
+                "De brief is niet verstuurd, omdat het bericht geen bijlage heeft. Brieven worden zonder oplegbrief " +
+                "verstuurd, dus de bijlage is de brief. Handmatige opvolging nodig.";
+
+            /// <summary>
             /// Why a Bericht was not placed in the Berichtenbox: an attachment cannot be used, and a Bericht never goes
             /// out without its attachments. The body of its failed klantcontact, for the employee who follows it up.
             /// </summary>

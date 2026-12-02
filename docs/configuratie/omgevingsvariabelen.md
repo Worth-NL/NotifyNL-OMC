@@ -235,8 +235,11 @@ Het scenario Besluit genomen genereert alleen een template-preview (voor de Obje
 | `NOTIFY_TEMPLATEID_LETTER_TASKASSIGNED` | Nee* | **Genegeerd — zie waarschuwing hierboven.** Gebruik in plaats daarvan `NOTIFY_TEMPLATEID_SMS_TASKASSIGNED` |
 | `NOTIFY_TEMPLATEID_LETTER_MESSAGERECEIVED` | Nee* | **Genegeerd — zie waarschuwing hierboven.** Gebruik in plaats daarvan `NOTIFY_TEMPLATEID_SMS_MESSAGERECEIVED` |
 | `NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX` | Nee, alleen bij gebruik van OpenVTB | Template-UUID voor de MOBB/Berichtenbox-fallback via brief — **werkt correct, niet door de bug getroffen** |
+| `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF` | Nee | Standaard `false`. Op `true` (of `1`) is de Berichtenbox-brief voor een bericht **met** bijlagen de bijlage zelf, zonder oplegbrief: het OMC stuurt de PDF('s) naar het precompiled-endpoint van NotifyNL in plaats van via `NOTIFY_TEMPLATEID_LETTER_MESSAGEBOX`, en NotifyNL voegt twee bijlagen samen tot één brief. Een bericht **zonder** bijlagen krijgt dan geen brief: het OMC registreert een mislukt klantcontact met de reden, voor handmatige opvolging. Zie de waarschuwing hieronder |
 
 > \* Als er geen template-ID is ingesteld voor een bepaald kanaal/scenario-combinatie, slaat het OMC dat kanaal over voor dat scenario. Stel minimaal één kanaal in per scenario dat je wilt activeren.
+
+> ⚠️ **Brief zonder oplegbrief: het OMC kan niet garanderen dat de brief goed aankomt.** Met `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF` aan roept het OMC **BRP niet aan**: NotifyNL leest het adres uit het adresvenster op de eerste pagina van de (eerste) bijlage. De gemeente moet er dus zelf voor zorgen dat die bijlage een drukklare brief is met het juiste adres van de burger in het adresvenster. Ontbreekt dat adres of is het niet leesbaar, dan keurt NotifyNL de brief af (`validation-failed`) en wordt er via de afleverstatus een mislukt klantcontact geregistreerd. Staat er een verkeerd of verouderd adres in, dan merkt het OMC dat niet. Bij het opstarten komt er een waarschuwing in de log. Laat deze instelling uit, tenzij de gemeente hier bewust voor kiest.
 
 ---
 

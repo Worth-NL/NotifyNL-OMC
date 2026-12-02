@@ -567,6 +567,14 @@ namespace EventsHandler
                     ConfigExtensions.BrpUseTestAddress);
             }
 
+            if (ConfigExtensions.IsMessageBoxLetterWithoutCoverLetterEnabled())
+            {
+                app.Logger.LogWarning(
+                    "{Variable} is switched on: a Berichtenbox letter for a Bericht with attachments is sent as its attachment PDF, without an oplegbrief and without calling BRP. " +
+                    "Notify NL reads the address from the PDF's address window, so het OMC cannot guarantee the letter reaches the right address.",
+                    ConfigExtensions.MessageBoxLetterWithoutCoverLetter);
+            }
+
             // Serves the statically-exported dashboard (wwwroot/status, wwwroot/status/flow,
             // wwwroot/_next/*) baked into this image at build time — see the explicit
             // /status and /status/flow routes below for the corresponding index.html files.

@@ -333,6 +333,32 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
         }
 
         [Test]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_LetterNotSent_SaysWhyInTheKlantcontact()
+        {
+            // NOTE: E.g. a letter without an oplegbrief for a Bericht without attachments (#273)
+
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, [],
+                fallback: () => throw new LetterNotSentException("Letter not sent.", UxMessages.Mobb.LetterNotSentNoAttachment));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                string? body = this._reportedMessages?.ElementAtOrDefault(1);
+
+                Assert.That(body, Does.StartWith(UxMessages.Email.FailureBody));
+                Assert.That(body, Does.EndWith($"Vervolg: {UxMessages.Mobb.LetterNotSentNoAttachment}"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));  // verdereActieOndernomen
+
+                // The registration succeeded, so Notify NL does not retry the callback
+                Assert.That((result as ObjectResult)?.StatusCode, Is.Not.EqualTo(StatusCodes.Status500InternalServerError));
+            });
+        }
+
+        [Test]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_OtherFallbackFailure_AddsNoFollowUpNote()
         {
             // Arrange
