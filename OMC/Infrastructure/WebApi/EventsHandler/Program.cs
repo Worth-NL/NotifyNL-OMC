@@ -569,9 +569,11 @@ namespace EventsHandler
 
             if (ConfigExtensions.IsMessageBoxLetterWithoutCoverLetterEnabled())
             {
+                // NOTE: Worded as agreed for the Helm chart (settings.notify.messageBoxLetter.withoutCoverLetter), keep both the same
                 app.Logger.LogWarning(
-                    "{Variable} is switched on: a Berichtenbox letter for a Bericht with attachments is sent as its attachment PDF, without an oplegbrief and without calling BRP. " +
-                    "Notify NL reads the address from the PDF's address window, so het OMC cannot guarantee the letter reaches the right address.",
+                    "{Variable} is switched on. Setting this to true will skip retrieving the proper address from the BRP and discards all information on the original bericht, " +
+                    "in favor of blindly sending PDFs to the printstraat hoping they go to the right address. This skips all WMEBV compliancy checks OMC usually carries out. " +
+                    "OMC cannot be held responsible for wrongly delivered letters and/or incorrect contactmomenten being generated if this setting is enabled since the address on the letters is out of its control.",
                     ConfigExtensions.MessageBoxLetterWithoutCoverLetter);
             }
 
