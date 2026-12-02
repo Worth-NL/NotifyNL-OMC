@@ -81,7 +81,7 @@ Dit volgt `/Notify/Confirm`, waar `201` betekent dat er een klantcontact is aang
 
 Het OMC registreert het klantcontact pas als NotifyNL de afleverstatus terugmeldt via `/Notify/Confirm`. Het `onderwerp` en de `inhoud` staan vast in het OMC; de instellingen `VARIABLES_UXMESSAGES_*` worden niet meer gelezen en mogen weg.
 
-- **Afgeleverd:** het OMC gebruikt het onderwerp en de inhoud van de verstuurde notificatie zoals NotifyNL die teruggeeft. Geeft NotifyNL die niet (een sms heeft bijvoorbeeld geen onderwerp), dan gebruikt het de vaste tekst hieronder.
+- **Afgeleverd:** het OMC gebruikt het onderwerp en de inhoud van de verstuurde notificatie zoals NotifyNL die teruggeeft. Geeft NotifyNL die niet (een sms heeft bijvoorbeeld geen onderwerp), dan gebruikt het de vaste tekst hieronder. Een uitzondering is de Berichtenbox: NotifyNL bewaart de inhoud van Berichtenbox-berichten niet, dus daar haalt het OMC het onderwerp en de tekst van het bericht opnieuw op bij Open VTB (#280). Lukt dat niet, dan gebruikt het de vaste tekst.
 - **Mislukt:** altijd de vaste tekst hieronder.
 
 | Kanaal | Afgeleverd: onderwerp | Afgeleverd: inhoud | Mislukt: onderwerp | Mislukt: inhoud |

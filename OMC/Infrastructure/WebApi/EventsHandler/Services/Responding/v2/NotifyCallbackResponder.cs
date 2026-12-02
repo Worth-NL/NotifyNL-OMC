@@ -27,6 +27,7 @@ using ZgwModels.Mapping.Enums.NotificatieApi;
 using ZgwModels.Mapping.Enums.NotifyNL;
 using ZgwModels.Mapping.Models.POCOs.NotificatieApi;
 using ZgwModels.Mapping.Models.POCOs.NotifyNL;
+using ZgwModels.Mapping.Models.POCOs.OpenVtb;
 using ZgwModels.Serialization.Interfaces;
 
 namespace EventsHandler.Services.Responding.v2
@@ -432,6 +433,11 @@ namespace EventsHandler.Services.Responding.v2
 
             NotificationData notificationData = await GetObjectScenarioNotificationDataAsync(notificationMethod, callback.Id);
 
+            (string subject, string body) = feedbackType == FeedbackTypes.Success && notificationMethod == NotifyMethods.Mobb
+                ? await GetDeliveredBerichtContentAsync(reference.MessageId)
+                : (notificationData.IsSuccess ? notificationData.Subject : string.Empty,
+                   notificationData.IsSuccess ? notificationData.Body : string.Empty);
+
             (bool furtherActionTaken, string? followUpNote) = feedbackType == FeedbackTypes.Failure
                 ? await ContinueMessageBoxFallbackAsync(reference, notificationMethod)
                 : (false, null);
@@ -441,16 +447,47 @@ namespace EventsHandler.Services.Responding.v2
                 notificationMethod,
                 callback.Recipient,
                 messages: [
-                    DetermineUserMessageSubject(feedbackType, notificationMethod,
-                        notificationData.IsSuccess ? notificationData.Subject : string.Empty),
+                    DetermineUserMessageSubject(feedbackType, notificationMethod, subject),
                     AppendFollowUpNote(
-                        DetermineUserMessageBody(feedbackType, notificationMethod,
-                            notificationData.IsSuccess ? notificationData.Body : string.Empty),
+                        DetermineUserMessageBody(feedbackType, notificationMethod, body),
                         followUpNote),
                     feedbackType == FeedbackTypes.Success ? True : False,
                     notificationData.IsSuccess ? notificationData.SentAt : string.Empty,
                     furtherActionTaken ? True : False
                 ]);
+        }
+
+        /// <summary>
+        /// The subject and text of a Bericht delivered to the Berichtenbox, fetched from "Open VTB" again for its
+        /// klantcontact.
+        /// </summary>
+        /// <remarks>
+        ///   "Notify NL" does not keep the content of a Berichtenbox message: the body it returns is a placeholder
+        ///   saying so, which every such klantcontact used to show (#280).
+        ///   <para>
+        ///     Never throws: when the Bericht cannot be fetched, both are empty, so the klantcontact gets the fixed
+        ///     Berichtenbox texts rather than not being registered at all.
+        ///   </para>
+        /// </remarks>
+        private async Task<(string Subject, string Body)> GetDeliveredBerichtContentAsync(Guid messageId)
+        {
+            try
+            {
+                VtbMessage message = await _messageBoxScenario.GetMessageAsync(messageId);
+
+                return (message.Subject, message.MessageText);
+            }
+            catch (Exception exception)
+            {
+                OmcController.LogApiResponse(
+                    LogLevel.Warning,
+                    new ObjectResult(new { message = $"[MOBB callback] Message {messageId}: could not fetch the Bericht from Open VTB for its klantcontact, using the fixed texts: {exception.Message}" })
+                    {
+                        StatusCode = StatusCodes.Status500InternalServerError
+                    });
+
+                return (string.Empty, string.Empty);
+            }
         }
 
         /// <summary>

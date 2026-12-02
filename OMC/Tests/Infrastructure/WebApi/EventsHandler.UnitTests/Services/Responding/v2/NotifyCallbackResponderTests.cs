@@ -26,6 +26,7 @@ using ZgwModels.Enums;
 using ZgwModels.Mapping.Enums.NotificatieApi;
 using ZgwModels.Mapping.Enums.NotifyNL;
 using ZgwModels.Mapping.Models.POCOs.NotifyNL;
+using ZgwModels.Mapping.Models.POCOs.OpenVtb;
 using ZgwModels.Serialization.Interfaces;
 
 namespace EventsHandler.Tests.Unit.Services.Responding.v2
@@ -55,6 +56,11 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
                 .Setup(mock => mock.GetNotificationDataAsync(It.IsAny<NotifyData>(), It.IsAny<Guid>()))
                 .ReturnsAsync(NotificationData.Failure("not needed for this test"));
 
+            // A delivered Berichtenbox receipt fetches the Bericht again for its klantcontact (#280)
+            this._mockedMessageBoxScenario
+                .Setup(mock => mock.GetMessageAsync(It.IsAny<Guid>()))
+                .ReturnsAsync(new VtbMessage { Subject = BerichtSubject, MessageText = BerichtText });
+
             OmcConfiguration configuration = ConfigurationHandler.GetOmcConfigurationWith(
                 ConfigurationHandler.TestLoaderTypesSetup.BothValid_v2);
 
@@ -71,6 +77,10 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
         }
 
         #region Test data
+        private const string BerichtSubject = "Uw aanvraag is ontvangen";
+        private const string BerichtText = "We hebben uw aanvraag ontvangen en nemen binnen 8 weken een besluit.";
+        private const string NotifyPlaceholder = "NotifyNL heeft geen inzicht in de inhoud van berichtenboxberichten";
+
         private static readonly Guid s_messageId = Guid.Parse("33333333-3333-3333-3333-333333333333");
         private static readonly Guid s_partyId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
@@ -471,6 +481,80 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             this._mockedMessageBoxScenario.Verify(mock => mock.HandleDeliveryFailureAsync(
                 It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>()), Times.Never);
         }
+
+        #region The klantcontact of a delivered Berichtenbox bericht (#280)
+        private void ArrangeNotifyReturns(string subject, string body)
+        {
+            this._mockedNotifyService
+                .Setup(mock => mock.GetNotificationDataAsync(It.IsAny<NotifyData>(), It.IsAny<Guid>()))
+                .ReturnsAsync(NotificationData.Success(new Notify.Models.Notification { subject = subject, body = body }));
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbDelivered_UsesTheSubjectAndTextOfTheBericht_NotNotifysPlaceholder()
+        {
+            // Arrange: Notify NL does not keep the content of a Berichtenbox message
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns(BerichtSubject, NotifyPlaceholder);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo(BerichtSubject));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(BerichtText));
+
+                this._mockedMessageBoxScenario.Verify(mock => mock.GetMessageAsync(s_messageId), Times.Once);
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbDelivered_BerichtCannotBeFetched_RegistersTheFixedTexts()
+        {
+            // Arrange
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns(BerichtSubject, NotifyPlaceholder);
+
+            this._mockedMessageBoxScenario
+                .Setup(mock => mock.GetMessageAsync(It.IsAny<Guid>()))
+                .ThrowsAsync(new HttpRequestException("Open VTB unavailable"));
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert: the klantcontact is still registered, without Notify NL's placeholder
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.InstanceOf<ObjectResult>());
+                Assert.That(((ObjectResult)result).StatusCode, Is.EqualTo(StatusCodes.Status201Created));
+
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo(UxMessages.Mobb.SuccessSubject));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo(UxMessages.Mobb.SuccessBody));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbFallbackEmailDelivered_KeepsTheBodyFromNotify_WithoutFetchingTheBericht()
+        {
+            // Arrange: for an e-mail, Notify NL does keep what was sent
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.Delivered, []);
+            ArrangeNotifyReturns("E-mail onderwerp", "E-mail inhoud");
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(0), Is.EqualTo("E-mail onderwerp"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(1), Is.EqualTo("E-mail inhoud"));
+
+                this._mockedMessageBoxScenario.Verify(mock => mock.GetMessageAsync(It.IsAny<Guid>()), Times.Never);
+            });
+        }
+        #endregion
 
         [Test]
         public async Task HandleNotifyCallbackAsync_MessageBoxCallback_FallbackThrows_DoesNotPropagate_StillReturnsTelemetryResult()

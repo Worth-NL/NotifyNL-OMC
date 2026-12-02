@@ -920,16 +920,7 @@ namespace WebQueries.MOBB
         /// </summary>
         private async Task<(IQueryContext QueryContext, VtbMessage MessageData, string RecipientBsn, CommonPartyData PartyData)> ResolveRecipientAsync(Guid messageUuid)
         {
-            var dummyNotification = new NotificationEvent
-            {
-                MainObjectUri = new Uri($"http://temp.uri/{messageUuid}")
-            };
-
-            IQueryContext queryContext = _dataQuery.From(dummyNotification);
-
-            string baseUrl = _configuration.ZGW.Endpoint.OpenVtb();
-            Uri messageUri = new($"{baseUrl}/berichten/{messageUuid:D}");
-            VtbMessage messageData = await queryContext.GetVtbMessageAsync(messageUri);
+            (IQueryContext queryContext, VtbMessage messageData) = await FetchMessageAsync(messageUuid);
 
             string? recipientBsn = ExtractBsnFromUrn(messageData.RecipientUrn);
             if (recipientBsn == null)
@@ -943,6 +934,33 @@ namespace WebQueries.MOBB
             CommonPartyData partyData = await queryContext.GetPartyDataAsync(caseUri: null, bsnNumber: recipientBsn, requireDigitalAddress: false, createIfMissing: true);
 
             return (queryContext, messageData, recipientBsn, partyData);
+        }
+
+        /// <inheritdoc cref="IMessageBoxScenario.GetMessageAsync(Guid)"/>
+        public async Task<VtbMessage> GetMessageAsync(Guid messageUuid)
+        {
+            (_, VtbMessage messageData) = await FetchMessageAsync(messageUuid);
+
+            return messageData;
+        }
+
+        /// <summary>
+        /// Fetches the VTB message (Bericht) by UUID from "Open VTB", for a step that only has the UUID from the reference.
+        /// </summary>
+        /// <returns>The query context it was fetched with, for any further lookups, and the Bericht.</returns>
+        private async Task<(IQueryContext QueryContext, VtbMessage MessageData)> FetchMessageAsync(Guid messageUuid)
+        {
+            var dummyNotification = new NotificationEvent
+            {
+                MainObjectUri = new Uri($"http://temp.uri/{messageUuid}")
+            };
+
+            IQueryContext queryContext = _dataQuery.From(dummyNotification);
+
+            string baseUrl = _configuration.ZGW.Endpoint.OpenVtb();
+            Uri messageUri = new($"{baseUrl}/berichten/{messageUuid:D}");
+
+            return (queryContext, await queryContext.GetVtbMessageAsync(messageUri));
         }
 
         /// <summary>
