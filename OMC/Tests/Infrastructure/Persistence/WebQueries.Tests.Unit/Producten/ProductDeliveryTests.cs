@@ -1,5 +1,6 @@
 // © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Settings.Configuration;
 using Common.Tests.Utilities._TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -322,10 +323,12 @@ namespace WebQueries.Tests.Unit.Producten
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
                     It.Is<string[]>(messages => messages[2] == "false")), Times.Once);
 
-                // What "Notify NL" refused with ends up in the contactmoment
+                // The contactmoment gives a reason without naming a system; the refusal itself goes to the log only (#281)
                 this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
-                    It.Is<string[]>(messages => messages[1].Contains("Reden: Template not found"))), Times.Once);
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.NotSent}") &&
+                        !messages[1].Contains("Template not found"))), Times.Once);
             });
         }
 
@@ -355,6 +358,13 @@ namespace WebQueries.Tests.Unit.Producten
 
                 VerifySendCount(Times.Exactly(2));
                 VerifyContactMomentCount(Times.Once());
+
+                // The exception itself goes to the log only (#281)
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.NotSent}") &&
+                        !messages[1].Contains("Notify is down"))), Times.Once);
             });
         }
 
@@ -553,6 +563,13 @@ namespace WebQueries.Tests.Unit.Producten
 
                 VerifySendCount(Times.Never());
                 VerifyContactMomentCount(Times.Once());
+
+                // No system named in the klantcontact (#281)
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.AlreadySentUnknown}") &&
+                        !messages[1].Contains("Notify"))), Times.Once);
             });
         }
         #endregion

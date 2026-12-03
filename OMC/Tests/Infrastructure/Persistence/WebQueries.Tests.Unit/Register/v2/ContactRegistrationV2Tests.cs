@@ -383,6 +383,25 @@ namespace WebQueries.Tests.Unit.Register.v2
             });
         }
 
+        [TestCase(NotifyMethods.Mobb, true, false)]
+        [TestCase(NotifyMethods.Email, false, false)]
+        [TestCase(NotifyMethods.Letter, false, false)]
+        [TestCase(NotifyMethods.Letter, false, true)]
+        public void GetMessageBoxContactMomentJsonBody_RegistersTheSubjectUnchanged(NotifyMethods channel, bool mobb, bool wasGefaaldeNotificatie)
+        {
+            // NOTE: Until #281 a channel label such as "[MOBB]" or "[MOBB-fallback: Letter]" was put before it.
+
+            // Arrange
+            var reference = new MessageBoxNotifyReference { Mobb = mobb, WasGefaaldeNotificatie = wasGefaaldeNotificatie };
+
+            // Act
+            string actualResult = CreateService().GetMessageBoxContactMomentJsonBody(reference, channel, ["Uw aanvraag", "Body", "true"]);
+
+            // Assert
+            using var document = System.Text.Json.JsonDocument.Parse(actualResult);
+            Assert.That(document.RootElement.GetProperty("klantcontact").GetProperty("onderwerp").GetString(), Is.EqualTo("Uw aanvraag"));
+        }
+
         [Test]
         public void GetMessageBoxContactMomentJsonBody_MessageTypeUriAbsent_HoofdOnderwerpTypeIsEmptyString()
         {

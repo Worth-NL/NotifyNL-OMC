@@ -91,7 +91,7 @@ Het OMC registreert het klantcontact pas als NotifyNL de afleverstatus terugmeld
 | Brief | Brief verzonden | De brief is verzonden. | We konden uw brief niet versturen. | Het versturen van de brief is niet gelukt. |
 | Berichtenbox | Bericht geplaatst | Het bericht staat in uw Berichtenbox van MijnOverheid. | We konden uw bericht niet afleveren. | Het bericht kon niet in uw Berichtenbox van MijnOverheid worden geplaatst. |
 
-Bij een Berichtenbox-bericht staat er een kanaallabel voor het onderwerp, zoals `[MOBB]` of `[MOBB-fallback: Letter]`; zie [Contactmoment-registratie](berichtenbox-mobb.md#contactmoment-registratie). Een Berichtenbox-bericht of brief die het OMC niet verstuurt, bijvoorbeeld omdat een bijlage onbruikbaar is, krijgt een mislukt klantcontact met de reden in de `inhoud`; zie [Berichtenbox (MOBB)](berichtenbox-mobb.md#bijlagen).
+Het OMC voegt niets toe aan het onderwerp of aan de tekst die naar de burger gaat (#281). Een mislukt klantcontact kan een `Reden:` krijgen; die noemt nooit NotifyNL of het OMC, want de burger en de medewerker kennen die niet. Een Berichtenbox-bericht of brief die het OMC niet verstuurt, bijvoorbeeld omdat een bijlage onbruikbaar is, krijgt een mislukt klantcontact met de reden in de `inhoud`; zie [Berichtenbox (MOBB)](berichtenbox-mobb.md#bijlagen).
 
 ---
 

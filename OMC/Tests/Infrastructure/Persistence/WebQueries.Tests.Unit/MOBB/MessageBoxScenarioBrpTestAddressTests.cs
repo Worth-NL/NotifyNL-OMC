@@ -356,7 +356,7 @@ namespace WebQueries.Tests.Unit.MOBB
         }
 
         [TestCase(HttpStatusCode.NotFound, "het document bestaat niet (meer) in de Documenten API (HTTP 404)")]
-        [TestCase(HttpStatusCode.Forbidden, "het OMC heeft geen toegang tot het document in de Documenten API (HTTP 403)")]
+        [TestCase(HttpStatusCode.Forbidden, "er is geen toegang tot het document in de Documenten API (HTTP 403)")]
         public async Task ProcessCloudEventAsync_LetterAttachmentPermanentlyUnavailable_SendsNoLetter_RegistersAFailedKlantcontact(
             HttpStatusCode statusCode, string reason)
         {

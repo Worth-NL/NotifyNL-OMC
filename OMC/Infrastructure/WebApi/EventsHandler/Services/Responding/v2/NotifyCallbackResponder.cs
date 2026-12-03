@@ -384,11 +384,12 @@ namespace EventsHandler.Services.Responding.v2
 
             string reason = status switch
             {
-                DeliveryStatuses.PermanentFailure => "het e-mailadres bestaat niet of kan niet worden bereikt (permanente fout)",
-                DeliveryStatuses.TemporaryFailure => "de mailbox was tijdelijk niet bereikbaar (tijdelijke fout)",
-                DeliveryStatuses.TechnicalFailure => "er is een technische fout opgetreden bij het versturen",
-                DeliveryStatuses.ValidationFailed => "de notificatie is door NotifyNL afgekeurd (validatiefout)",
-                _ => $"bezorgstatus: {status}"
+                DeliveryStatuses.PermanentFailure => UxMessages.Reasons.PermanentFailure,
+                DeliveryStatuses.TemporaryFailure => UxMessages.Reasons.TemporaryFailure,
+                DeliveryStatuses.TechnicalFailure => UxMessages.Reasons.TechnicalFailure,
+                DeliveryStatuses.ValidationFailed => UxMessages.Reasons.ValidationFailed,
+                DeliveryStatuses.VirusScanFailed => UxMessages.Reasons.VirusScanFailed,
+                _ => string.Format(UxMessages.Reasons.OtherStatus, status)
             };
 
             if (string.IsNullOrWhiteSpace(body))
