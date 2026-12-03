@@ -102,7 +102,8 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             "{}".CompressGZipAsync(CancellationToken.None).GetAwaiter().GetResult();
         #endregion
 
-        private static DeliveryReceipt BuildDeliveryReceipt(string reference, DeliveryStatuses status, NotificationTypes type)
+        private static DeliveryReceipt BuildDeliveryReceipt(
+            string reference, DeliveryStatuses status, NotificationTypes type, string? detailedStatusCode = null)
         {
             return new DeliveryReceipt
             {
@@ -110,7 +111,8 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
                 Reference = reference,
                 Recipient = "citizen@example.com",
                 Status = status,
-                Type = type
+                Type = type,
+                DetailedStatusCode = detailedStatusCode
             };
         }
 
@@ -154,13 +156,13 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
 
         private void ArrangeMessageBoxCallback(
             NotificationTypes callbackType, DeliveryStatuses status, List<string> calls,
-            Func<Task<HttpRequestResponse>>? fallback = null, bool registrationSucceeds = true)
+            Func<Task<HttpRequestResponse>>? fallback = null, bool registrationSucceeds = true, string? detailedStatusCode = null)
         {
             var reference = new MessageBoxNotifyReference { MessageId = s_messageId, PartyId = s_partyId };
 
             this._mockedSerializer
                 .Setup(mock => mock.Deserialize<DeliveryReceipt>(It.IsAny<object>()))
-                .Returns(BuildDeliveryReceipt(s_compressedMessageBoxReference, status, callbackType));
+                .Returns(BuildDeliveryReceipt(s_compressedMessageBoxReference, status, callbackType, detailedStatusCode));
 
             this._mockedSerializer
                 .Setup(mock => mock.Deserialize<MessageBoxNotifyReference>(It.IsAny<object>()))
@@ -481,6 +483,165 @@ namespace EventsHandler.Tests.Unit.Services.Responding.v2
             this._mockedMessageBoxScenario.Verify(mock => mock.HandleDeliveryFailureAsync(
                 It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>()), Times.Never);
         }
+
+        #region Logius' reason in the delivery receipt (#262)
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbNietActiefOfGeabonneerd_StartsTheNextChannel_RegistersNoKlantcontact()
+        {
+            // Arrange
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, calls,
+                detailedStatusCode: MessageBoxReasonCodes.NietActiefOfGeabonneerd);
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert: no Berichtenbox is not a failed contact; the next channel registers its own klantcontact
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls, Is.EqualTo(new[] { "fallback" }));
+                Assert.That((result as ObjectResult)?.StatusCode, Is.EqualTo(StatusCodes.Status201Created));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbNietActiefOfGeabonneerd_NextChannelNotStarted_StillRegistersTheFailedKlantcontact()
+        {
+            // Arrange: e.g. no BRP address - without a klantcontact nothing would show the citizen got nothing
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, calls,
+                fallback: () => Task.FromResult(HttpRequestResponse.Failure("BRP returned no usable address")),
+                detailedStatusCode: MessageBoxReasonCodes.NietActiefOfGeabonneerd);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert: the fallback runs once, then the failed klantcontact for manual follow-up
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls, Is.EqualTo(new[] { "fallback", "register" }));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(2), Is.EqualTo("false"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("false"));
+            });
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MobbBerichtBestaatAl_NoFallback_NoKlantcontact()
+        {
+            // Arrange
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, calls,
+                detailedStatusCode: MessageBoxReasonCodes.BerichtBestaatAl);
+
+            // Act
+            IActionResult result = await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert: the citizen already has the Bericht
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls, Is.Empty);
+                Assert.That((result as ObjectResult)?.StatusCode, Is.EqualTo(StatusCodes.Status201Created));
+            });
+        }
+
+        [TestCase("OinInCPAKomtNietOvereenMetOinInBericht")]
+        [TestCase("TechnischProbleem")]
+        [TestCase("BerichtTypeNietOndersteund")]
+        [TestCase("ebms-delivery-failed")]
+        [TestCase(null)]
+        public async Task HandleNotifyCallbackAsync_MobbFailure_AnyOtherReason_StartsTheNextChannel_AndRegistersAFailedKlantcontact(
+            string? detailedStatusCode)
+        {
+            // Arrange
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.PermanentFailure, calls,
+                detailedStatusCode: detailedStatusCode);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls, Is.EqualTo(new[] { "fallback", "register" }));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(2), Is.EqualTo("false"));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(4), Is.EqualTo("true"));
+            });
+        }
+
+        [TestCase("Verwerkt")]
+        [TestCase("VerwerktMetWaarschuwing")]
+        [TestCase(MessageBoxReasonCodes.NietActiefOfGeabonneerd)]
+        [TestCase(MessageBoxReasonCodes.BerichtBestaatAl)]
+        public async Task HandleNotifyCallbackAsync_MobbDelivered_WhateverTheReason_RegistersASuccessfulKlantcontact(string detailedStatusCode)
+        {
+            // Arrange: the status decides; e.g. a Bericht delivered with a warning ("PDF niet ondersteund")
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Mobb, DeliveryStatuses.Delivered, calls,
+                detailedStatusCode: detailedStatusCode);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls, Is.EqualTo(new[] { "register" }));
+                Assert.That(this._reportedMessages?.ElementAtOrDefault(2), Is.EqualTo("true"));
+            });
+        }
+
+        [TestCase(MessageBoxReasonCodes.NietActiefOfGeabonneerd)]
+        [TestCase(MessageBoxReasonCodes.BerichtBestaatAl)]
+        public async Task HandleNotifyCallbackAsync_FailedEmailFallback_LogiusReasonsDoNotApply_RegistersAFailedKlantcontact(string detailedStatusCode)
+        {
+            // Arrange: Logius' reasons are about the Berichtenbox only
+            List<string> calls = [];
+            ArrangeMessageBoxCallback(NotificationTypes.Email, DeliveryStatuses.PermanentFailure, calls,
+                detailedStatusCode: detailedStatusCode);
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.That(calls, Is.EqualTo(new[] { "fallback", "register" }));
+        }
+
+        [Test]
+        public async Task HandleNotifyCallbackAsync_MessageBoxCallback_HandsTheReceiptsStatusAndReasonToTheRegistration()
+        {
+            // Arrange
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageId, PartyId = s_partyId };
+
+            this._mockedSerializer
+                .Setup(mock => mock.Deserialize<DeliveryReceipt>(It.IsAny<object>()))
+                .Returns(BuildDeliveryReceipt(s_compressedMessageBoxReference, DeliveryStatuses.PermanentFailure,
+                    NotificationTypes.Mobb, "OinInCPAKomtNietOvereenMetOinInBericht"));
+            this._mockedSerializer
+                .Setup(mock => mock.Deserialize<MessageBoxNotifyReference>(It.IsAny<object>()))
+                .Returns(reference);
+            this._mockedMessageBoxScenario
+                .Setup(mock => mock.HandleDeliveryFailureAsync(It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>()))
+                .ReturnsAsync(HttpRequestResponse.Success("fallback sent"));
+
+            MessageBoxNotifyReference registered = default;
+            this._mockedTelemetry
+                .Setup(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.IsAny<MessageBoxNotifyReference>(), It.IsAny<NotifyMethods>(), It.IsAny<string>(), It.IsAny<string[]>()))
+                .Callback<MessageBoxNotifyReference, NotifyMethods, string, string[]>((registeredReference, _, _, _) => registered = registeredReference)
+                .ReturnsAsync(HttpRequestResponse.Success("contactmoment created"));
+
+            // Act
+            await this._responder.HandleNotifyCallbackAsync(new object());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(registered.NotifyStatus, Is.EqualTo("permanent-failure"));
+                Assert.That(registered.NotifyReason, Is.EqualTo("OinInCPAKomtNietOvereenMetOinInBericht"));
+            });
+        }
+        #endregion
 
         #region The klantcontact of a delivered Berichtenbox bericht (#280)
         private void ArrangeNotifyReturns(string subject, string body)

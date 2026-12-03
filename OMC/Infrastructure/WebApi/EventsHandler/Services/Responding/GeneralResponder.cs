@@ -382,6 +382,8 @@ namespace EventsHandler.Services.Responding
 
             MessageBoxNotifyReference reference = this.Serializer.Deserialize<MessageBoxNotifyReference>(decodedReference);
             reference.NotifyNotificationId = callback.Id;  // Lets the klantcontact be found again on a retried receipt
+            reference.NotifyStatus = callback.Status.GetEnumName();
+            reference.NotifyReason = callback.DetailedStatusCode;
 
             NotifyMethods notificationMethod = callback.Type.ConvertToNotifyMethod();
 

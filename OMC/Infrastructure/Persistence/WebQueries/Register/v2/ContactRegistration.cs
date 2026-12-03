@@ -204,10 +204,12 @@ namespace WebQueries.Register.v2
         internal const string NotifyNotificationIdKey = "notifyNotificationId";
 
         /// <summary>
-        /// The klantcontact's "metadata": the resource the notification was about and the id "Notify NL" gave it,
-        /// each only when known. OpenKlant takes string values of at most 255 characters.
+        /// The klantcontact's "metadata": the resource the notification was about, the id "Notify NL" gave it, and the
+        /// status and reason of its delivery receipt, each only when known. OpenKlant takes string values of at most 255
+        /// characters.
         /// </summary>
-        private static string Metadata(string? originalResourceUrl, Guid notifyNotificationId)
+        private static string Metadata(
+            string? originalResourceUrl, Guid notifyNotificationId, string? notifyStatus = null, string? notifyReason = null)
         {
             Dictionary<string, string> metadata = [];
 
@@ -221,7 +223,19 @@ namespace WebQueries.Register.v2
                 metadata[NotifyNotificationIdKey] = notifyNotificationId.ToString();
             }
 
+            if (!string.IsNullOrWhiteSpace(notifyStatus))
+            {
+                metadata["notifyStatus"] = Truncate255(notifyStatus);
+            }
+
+            if (!string.IsNullOrWhiteSpace(notifyReason))
+            {
+                metadata["notifyReden"] = Truncate255(notifyReason);
+            }
+
             return JsonSerializer.Serialize(metadata);
+
+            static string Truncate255(string value) => value.Length <= 255 ? value : value[..255];
         }
 
         /// <summary>
@@ -358,7 +372,7 @@ namespace WebQueries.Register.v2
                    $"\"vertrouwelijk\":true," +
                    $"\"plaatsgevondenOp\":\"{sentAt:O}\"," +
                    $"\"hoofdOnderwerpType\":{safeHoofdOnderwerpType}," +                     // The Bericht's BerichtType
-                   $"\"metadata\":{Metadata(originalResourceUrl: null, reference.NotifyNotificationId)}" +
+                   $"\"metadata\":{Metadata(originalResourceUrl: null, reference.NotifyNotificationId, reference.NotifyStatus, reference.NotifyReason)}" +
                    $"}}," +
                    $"\"betrokkene\":{{" +
                    $"\"wasPartij\":{{\"uuid\":\"{reference.PartyId}\"}}," +

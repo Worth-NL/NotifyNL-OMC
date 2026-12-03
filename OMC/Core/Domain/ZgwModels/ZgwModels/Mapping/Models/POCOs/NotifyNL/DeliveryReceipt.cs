@@ -121,6 +121,19 @@ namespace ZgwModels.Mapping.Models.POCOs.NotifyNL
         public int TemplateVersion { [UsedImplicitly] get; set; }
 
         /// <summary>
+        /// Why the notification has its <see cref="Status"/>, when "Notify NL" knows: for a Berichtenbox message, the
+        /// VerwerkingsCode Logius answered with (e.g. "NietActiefOfGeabonneerd", "BerichtBestaatAl", "Verwerkt").
+        /// </summary>
+        /// <remarks>
+        ///   Optional: <see langword="null"/> when there is no reason, and absent from receipts of "Notify NL" versions
+        ///   before it was added. Only meaningful together with <see cref="Status"/>: a message delivered with a warning
+        ///   is <see cref="DeliveryStatuses.Delivered"/> with a code other than "Verwerkt".
+        /// </remarks>
+        [JsonPropertyName("detailed_status_code")]
+        [JsonPropertyOrder(10)]
+        public string? DetailedStatusCode { get; set; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="DeliveryReceipt"/> struct.
         /// </summary>
         public DeliveryReceipt()

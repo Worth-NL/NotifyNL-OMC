@@ -397,6 +397,45 @@ namespace WebQueries.Tests.Unit.Register.v2
                 Assert.That(actualResult, Does.Contain("\"hoofdOnderwerpType\":\"\""));
             });
         }
+
+        [Test]
+        public void GetMessageBoxContactMomentJsonBody_ReceiptStatusAndReason_AreRecordedInTheMetadata()
+        {
+            // Arrange
+            var reference = new MessageBoxNotifyReference
+            {
+                NotifyStatus = "permanent-failure",
+                NotifyReason = "OinInCPAKomtNietOvereenMetOinInBericht"
+            };
+
+            // Act
+            string actualResult = CreateService().GetMessageBoxContactMomentJsonBody(reference, NotifyMethods.Mobb, ["Subject", "Body", "false"]);
+
+            // Assert
+            System.Text.Json.JsonElement metadata = System.Text.Json.JsonDocument.Parse(actualResult).RootElement
+                .GetProperty("klantcontact").GetProperty("metadata");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(metadata.GetProperty("notifyStatus").GetString(), Is.EqualTo("permanent-failure"));
+                Assert.That(metadata.GetProperty("notifyReden").GetString(), Is.EqualTo("OinInCPAKomtNietOvereenMetOinInBericht"));
+            });
+        }
+
+        [Test]
+        public void GetMessageBoxContactMomentJsonBody_NoReceiptStatusOrReason_LeavesThemOutOfTheMetadata()
+        {
+            // Act: e.g. a Bericht that never reached "Notify NL", or a receipt without a reason
+            string actualResult = CreateService().GetMessageBoxContactMomentJsonBody(
+                new MessageBoxNotifyReference(), NotifyMethods.Mobb, ["Subject", "Body", "false"]);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(actualResult, Does.Not.Contain("notifyStatus"));
+                Assert.That(actualResult, Does.Not.Contain("notifyReden"));
+            });
+        }
         #endregion
 
         #region verdereActieOndernomen

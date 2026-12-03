@@ -173,6 +173,17 @@ Een gemeente die geen oplegbrief wil, zet `BERICHTENBOX_BRIEF_ZONDER_OPLEGBRIEF`
 
 Net als bij de overige scenario's wordt een contactmoment alleen geregistreerd bij een definitieve afleverstatus (`Success` of `Failure`), gedreven door NotifyNL's afleverstatus-callback — nooit bij tussentijdse/informatieve statussen.
 
+### Afleverstatus en reden
+
+De afleverstatus (`status`) beslist; de reden (`detailed_status_code`, bij de Berichtenbox de VerwerkingsCode van Logius) telt alleen als het bericht níet is afgeleverd (#262):
+
+1. **`delivered`:** een geslaagd contactmoment, klaar. Wat de reden ook is: Logius telt een bericht dat met een waarschuwing is afgeleverd ("Verwerkt - waarschuwing", bijvoorbeeld "PDF niet ondersteund") als succesvol verwerkt.
+2. **Niet afgeleverd:** het OMC gaat door met de terugval (e-mail en/of brief) en registreert een mislukt contactmoment, met `verdereActieOndernomen` op `true` als het volgende kanaal is ingezet.
+3. **Behalve `NietActiefOfGeabonneerd`** (geen Berichtenbox of geen abonnement): geen contactmoment voor de Berichtenbox; de terugval gaat gewoon door en registreert zijn eigen contactmoment. Kan het volgende kanaal niet worden ingezet (bijvoorbeeld geen BRP-adres), dan registreert het OMC tóch het mislukte contactmoment, met `verdereActieOndernomen` op `false`, zodat een medewerker het kan oppakken.
+4. **Behalve `BerichtBestaatAl`:** de burger heeft het bericht al. Geen terugval en geen contactmoment.
+
+Elke andere reden, en geen reden, valt onder regel 1 of 2. De status en de reden van de callback staan in de `metadata` van het contactmoment als `notifyStatus` en `notifyReden`, als ze bekend zijn.
+
 - `kanaal` volgt het daadwerkelijk gebruikte NotifyNL-kanaal: `Mobb`, `Email` of `Brief`.
 - `onderwerp` krijgt een label-voorvoegsel dat aangeeft via welke poging dit contactmoment ontstond — omdat één Bericht meerdere contactmomenten kan opleveren naarmate de terugvalketen wordt doorlopen: `[MOBB]`, `[MOBB-fallback: Email]`, `[MOBB-fallback: Email (na mislukte notificatie)]`, `[MOBB-fallback: Letter]`.
 - `onderwerpobject` verwijst naar het Bericht zelf via `VARIABLES_OPENKLANT_CODEOBJECTTYPE_BERICHT`/`CODEREGISTER_BERICHT` — deze twee zijn, anders dan de `zaak`/`open-zaak`-constanten elders, nog **niet bevestigd** tegen een echte OpenKlant-omgeving.

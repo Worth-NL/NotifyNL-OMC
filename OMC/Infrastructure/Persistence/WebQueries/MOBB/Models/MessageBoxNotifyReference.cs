@@ -93,6 +93,28 @@ namespace WebQueries.MOBB.Models
         public Guid NotifyNotificationId { get; set; } = Guid.Empty;
 
         /// <summary>
+        /// The status "Notify NL" reported in the delivery receipt (e.g. "permanent-failure"), filled in from the receipt
+        /// - never sent to "Notify NL".
+        /// </summary>
+        /// <remarks>
+        ///   Written into the klantcontact's metadata as "notifyStatus". [JsonIgnore] for the same reason as
+        ///   <see cref="NotifyNotificationId"/>.
+        /// </remarks>
+        [JsonIgnore]
+        public string? NotifyStatus { get; set; } = null;
+
+        /// <summary>
+        /// The "detailed_status_code" of the delivery receipt: for a Berichtenbox message, Logius' VerwerkingsCode (see
+        /// <see cref="MessageBoxReasonCodes"/>). Filled in from the receipt - never sent to "Notify NL".
+        /// </summary>
+        /// <remarks>
+        ///   Written into the klantcontact's metadata as "notifyReden". [JsonIgnore] for the same reason as
+        ///   <see cref="NotifyNotificationId"/>.
+        /// </remarks>
+        [JsonIgnore]
+        public string? NotifyReason { get; set; } = null;
+
+        /// <summary>
         /// The <see cref="NotifyNotificationId"/> of a failed klantcontact for a Bericht that never reached "Notify NL"
         /// (#271), which therefore has no id of its own.
         /// </summary>
