@@ -160,7 +160,14 @@ namespace ZgwModels.Mapping.Enums.NotifyNL
         /// </para>
         /// </summary>
         [JsonPropertyName("validation-failed")]
-        ValidationFailed = 12
+        ValidationFailed = 12,
+
+        /// <summary>
+        /// Berichtenbox and Mail: the virus scan found a virus in an attachment (or the scan itself failed), so the
+        /// message was not sent. Its "detailed_status_code" is "virus-detected".
+        /// </summary>
+        [JsonPropertyName("virus-scan-failed")]
+        VirusScanFailed = 13
         #endregion
     }
 }

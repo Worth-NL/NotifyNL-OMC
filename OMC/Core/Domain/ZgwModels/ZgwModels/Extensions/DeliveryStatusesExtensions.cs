@@ -34,7 +34,8 @@ namespace ZgwModels.Extensions
                 DeliveryStatuses.PermanentFailure or
                 DeliveryStatuses.TemporaryFailure or
                 DeliveryStatuses.TechnicalFailure or
-                DeliveryStatuses.ValidationFailed => FeedbackTypes.Failure,
+                DeliveryStatuses.ValidationFailed or
+                DeliveryStatuses.VirusScanFailed => FeedbackTypes.Failure,
 
                 // FAILURE: Return fallback enum B
                 _ => FeedbackTypes.Info

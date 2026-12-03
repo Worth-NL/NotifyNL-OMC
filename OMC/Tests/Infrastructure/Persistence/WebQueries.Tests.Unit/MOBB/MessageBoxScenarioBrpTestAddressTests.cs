@@ -188,6 +188,93 @@ namespace WebQueries.Tests.Unit.MOBB
                 null), Times.Once);
         }
 
+        #region wasMOBB (#282)
+        private void VerifyLetterSent(bool wasMobb, bool wasNotificatie)
+        {
+            this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                It.IsAny<string>(),
+                It.Is<Dictionary<string, object>>(personalization =>
+                    (bool)personalization["wasMOBB"] == wasMobb &&
+                    (bool)personalization["wasNotificatie"] == wasNotificatie),
+                It.IsAny<string>(),
+                null), Times.Once);
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_NotForTheBerichtenbox_LetterDoesNotAskToTurnOnTheBerichtenbox()
+        {
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_NoBerichtenboxOrSubscription_NoEmail_LetterAsksToTurnOnTheBerichtenbox()
+        {
+            // Arrange
+            var reference = new MessageBoxNotifyReference
+            {
+                MessageId = s_messageUuid,
+                PartyId = Guid.NewGuid(),
+                Mobb = true,
+                NotifyReason = MessageBoxReasonCodes.NietActiefOfGeabonneerd
+            };
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            VerifyLetterSent(wasMobb: true, wasNotificatie: false);
+        }
+
+        [TestCase("TechnischProbleem")]
+        [TestCase("OinInCPAKomtNietOvereenMetOinInBericht")]
+        [TestCase("ebms-delivery-failed")]
+        [TestCase(null)]
+        public async Task HandleDeliveryFailureAsync_BerichtenboxFailedForAnotherReason_NoEmail_LetterDoesNotAskToTurnItOn(string? reason)
+        {
+            // NOTE: The citizen has a Berichtenbox, or nothing says otherwise: the problem was on our or Logius' side.
+
+            // Arrange
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true, NotifyReason = reason };
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task HandleDeliveryFailureAsync_EmailFailed_LetterAsksToTurnOnTheBerichtenbox_OnlyWhenTheEmailReferenceSaysSo(bool geenBerichtenbox)
+        {
+            // NOTE: The letter after a failed e-mail comes from the e-mail's own delivery receipt, so only its reference
+            //       still knows why the Berichtenbox was not used.
+
+            // Arrange
+            var reference = new MessageBoxNotifyReference
+            {
+                MessageId = s_messageUuid,
+                PartyId = Guid.NewGuid(),
+                Mobb = false,
+                GeenBerichtenbox = geenBerichtenbox
+            };
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Email);
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            VerifyLetterSent(wasMobb: geenBerichtenbox, wasNotificatie: true);
+        }
+        #endregion
+
         private Guid SetUpAttachmentThatCannotBeFetched(HttpStatusCode statusCode = HttpStatusCode.BadGateway)
         {
             Guid documentUuid = Guid.Parse("55555555-5555-5555-5555-555555555555");

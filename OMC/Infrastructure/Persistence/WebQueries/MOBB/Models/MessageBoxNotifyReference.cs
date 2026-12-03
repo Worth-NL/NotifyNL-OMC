@@ -45,10 +45,9 @@ namespace WebQueries.MOBB.Models
         /// The boolean flag indicating if it was sent to Logius Message Box.
         /// </summary>
         /// <remarks>
-        ///   This is the source of truth for "was this MOBB" - a fallback letter template's "you could
-        ///   enable MijnOverheid Berichtenbox" upsell text (BPMN: "Was voor MOBB") should be driven by
-        ///   <see langword="!"/><see cref="Mobb"/>, not a separately-stored flag: within this scenario every
-        ///   reference with <see cref="Mobb"/> <see langword="false"/> is, by construction, a MOBB fallback.
+        ///   Not what drives the letter's "turn on the Berichtenbox" text: every fallback has this
+        ///   <see langword="false"/>, also when the Berichtenbox failed for a technical reason or the berichttype is not
+        ///   for the Berichtenbox at all. That is <see cref="GeenBerichtenbox"/> (#282).
         /// </remarks>
         [JsonRequired]
         [JsonInclude]
@@ -80,6 +79,25 @@ namespace WebQueries.MOBB.Models
         [JsonInclude]
         [JsonPropertyOrder(5)]
         public Uri? MessageTypeUri { get; set; } = null;
+
+        /// <summary>
+        /// Whether this fallback follows a Berichtenbox delivery that Logius refused because the citizen has no active
+        /// Berichtenbox or no subscription (<see cref="MessageBoxReasonCodes.NietActiefOfGeabonneerd"/>).
+        /// </summary>
+        /// <remarks>
+        ///   Drives the letter's "wasMOBB": only then does the letter tell the citizen to turn on the Berichtenbox (#282).
+        ///   Carried in the reference of the e-mail too, because the letter after a failed e-mail comes from the e-mail's
+        ///   own delivery receipt.
+        ///   <para>
+        ///     Not written when <see langword="false"/>, so every other reference stays exactly what it was before this
+        ///     field existed: "Notify NL" matches references exactly to find an earlier send (#247). Not [JsonRequired],
+        ///     so older references keep deserializing (as <see langword="false"/>).
+        ///   </para>
+        /// </remarks>
+        [JsonInclude]
+        [JsonPropertyOrder(6)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool GeenBerichtenbox { get; set; } = false;
 
         /// <summary>
         /// The id "Notify NL" gave this notification, filled in from the delivery receipt - never sent to "Notify NL".

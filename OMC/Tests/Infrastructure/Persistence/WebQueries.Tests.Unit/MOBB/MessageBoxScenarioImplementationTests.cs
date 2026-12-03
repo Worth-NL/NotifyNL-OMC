@@ -1069,6 +1069,40 @@ namespace WebQueries.Tests.Unit.MOBB
             });
         }
 
+        [TestCase(MessageBoxReasonCodes.NietActiefOfGeabonneerd, true)]
+        [TestCase("TechnischProbleem", false)]
+        [TestCase(null, false)]
+        public async Task HandleDeliveryFailureAsync_MobbChannel_EmailReferenceCarriesWhetherThereIsNoBerichtenbox(string? reason, bool expected)
+        {
+            // NOTE: The letter after a failed e-mail is sent from the e-mail's delivery receipt, which only has this (#282).
+
+            // Arrange
+            SetUpVtbMessage(BuildVtbMessage());
+            SetUpPartyData(BuildPartyData(TestEmailAddress));
+
+            MessageBoxNotifyReference? emailReference = null;
+            this._mockedSerializer
+                .Setup(mock => mock.Serialize(It.IsAny<MessageBoxNotifyReference>()))
+                .Callback<MessageBoxNotifyReference>(built => emailReference = built)
+                .Returns("test-reference");
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.SendEmailAsync(TestEmailAddress, It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()))
+                .ReturnsAsync(NotifySendResponse.Success());
+
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true, NotifyReason = reason };
+
+            // Act
+            await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(emailReference?.Mobb, Is.False);
+                Assert.That(emailReference?.GeenBerichtenbox, Is.EqualTo(expected));
+            });
+        }
+
         [Test]
         public async Task HandleDeliveryFailureAsync_MobbChannel_EmailNotAcceptedByNotify_StillFallsBackToLetter()
         {

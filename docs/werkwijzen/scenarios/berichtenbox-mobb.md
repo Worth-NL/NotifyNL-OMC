@@ -151,7 +151,7 @@ Personalisatie-velden (bevestigd tegen een live 400-respons van de template zelf
 | `address_line_4` | BRP `adresregel3`, alleen aanwezig als BRP deze regel levert |
 | `address_line_4` óf `address_line_5` | BRP `land.omschrijving`, alleen aanwezig als BRP deze levert — hergebruikt index 4 als `adresregel3` ontbrak, anders index 5 |
 | `bericht` | De oorspronkelijke berichttekst (`berichtTekst`) — alleen de tekst, geen apart onderwerp-veld |
-| `wasMOBB` | Altijd `true` — elke brief die dit scenario verstuurt is per definitie een MOBB-terugval |
+| `wasMOBB` | `true` alleen als Logius de Berichtenbox weigerde met `NietActiefOfGeabonneerd` (geen Berichtenbox of geen abonnement), zodat alleen dan in de brief staat dat de burger de Berichtenbox kan aanzetten. Ook na een mislukte e-mail daartussen: de referentie van die e-mail onthoudt het. `false` bij elke andere reden, bij een berichttype dat niet voor de Berichtenbox is en bij een brief zonder voorafgaande Berichtenbox-poging (#282) |
 | `wasNotificatie` | `true` als een digitale-post (e-mail) poging hieraan voorafging en mislukte, anders `false` |
 
 Mislukt de brief-verzending (synchroon of via callback), dan bestaat er geen verdere terugval — dit is het laatste kanaal in de keten.
@@ -182,7 +182,7 @@ De afleverstatus (`status`) beslist; de reden (`detailed_status_code`, bij de Be
 3. **Behalve `NietActiefOfGeabonneerd`** (geen Berichtenbox of geen abonnement): geen contactmoment voor de Berichtenbox; de terugval gaat gewoon door en registreert zijn eigen contactmoment. Kan het volgende kanaal niet worden ingezet (bijvoorbeeld geen BRP-adres), dan registreert het OMC tóch het mislukte contactmoment, met `verdereActieOndernomen` op `false`, zodat een medewerker het kan oppakken.
 4. **Behalve `BerichtBestaatAl`:** de burger heeft het bericht al. Geen terugval en geen contactmoment.
 
-Elke andere reden, en geen reden, valt onder regel 1 of 2. De status en de reden van de callback staan in de `metadata` van het contactmoment als `notifyStatus` en `notifyReden`, als ze bekend zijn.
+Elke andere reden, en geen reden, valt onder regel 1 of 2. Ook `virus-scan-failed` (een virus in een bijlage, reden `virus-detected`) telt als niet afgeleverd (#282); voorheen negeerde het OMC die status. De status en de reden van de callback staan in de `metadata` van het contactmoment als `notifyStatus` en `notifyReden`, als ze bekend zijn.
 
 - `kanaal` volgt het daadwerkelijk gebruikte NotifyNL-kanaal: `Mobb`, `Email` of `Brief`.
 - `onderwerp` krijgt een label-voorvoegsel dat aangeeft via welke poging dit contactmoment ontstond — omdat één Bericht meerdere contactmomenten kan opleveren naarmate de terugvalketen wordt doorlopen: `[MOBB]`, `[MOBB-fallback: Email]`, `[MOBB-fallback: Email (na mislukte notificatie)]`, `[MOBB-fallback: Letter]`.

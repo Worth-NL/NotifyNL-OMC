@@ -256,7 +256,7 @@ namespace WebQueries.MOBB
             if (!messageTypeData.IsInMyGovernmentMessageBox)
             {
                 _logger.LogInformation("Message {MessageId}: not eligible for MOBB inbox; going straight to digitale-post/letter fallback.", messageUuid);
-                return await SendDigitalePostFallbackAsync(cloudEvent, messageUuid, recipientBsn, partyData, partyId, queryContext, messageData, isRedelivered: true);
+                return await SendDigitalePostFallbackAsync(cloudEvent, messageUuid, recipientBsn, partyData, partyId, queryContext, messageData, isRedelivered: true, geenBerichtenbox: false);
             }
 
             // Step 9: Append hardcoded postfix to the message text
@@ -346,9 +346,13 @@ namespace WebQueries.MOBB
         ///   failed fallback does not fail the callback. Decides what happens when Notify NL does not accept the
         ///   e-mail (#243): fail and be delivered again, or go on to the letter rather than send nothing.
         /// </param>
+        /// <param name="geenBerichtenbox">
+        ///   Whether Logius refused the Berichtenbox because the citizen has none or no subscription; see
+        ///   <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
+        /// </param>
         private async Task<HttpRequestResponse> SendDigitalePostFallbackAsync(
             JsonElement cloudEvent, Guid messageUuid, string recipientBsn, CommonPartyData partyData, Guid partyId,
-            IQueryContext queryContext, VtbMessage messageData, bool isRedelivered)
+            IQueryContext queryContext, VtbMessage messageData, bool isRedelivered, bool geenBerichtenbox)
         {
             Guid emailTemplateId = _configuration.Notify.TemplateId.Email.MessageBox();
             if (emailTemplateId == Guid.Empty)
@@ -359,7 +363,7 @@ namespace WebQueries.MOBB
                     "Message {MessageId}: e-mail step skipped, NOTIFY_TEMPLATEID_EMAIL_MESSAGEBOX is not set; going straight to letter fallback.",
                     messageUuid);
                 TraceContext.Emit("notify-email", "abort", "e-mail step skipped: no e-mail template configured; falling back to a letter");
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered, geenBerichtenbox);
             }
 
             if (string.IsNullOrEmpty(partyData.EmailAddress))
@@ -367,7 +371,7 @@ namespace WebQueries.MOBB
                 // BPMN: the digitale-post eligibility gateway ("Nee, geen digitale post") -> straight to letter.
                 _logger.LogInformation("Message {MessageId}: no email address on file; going straight to letter fallback.", messageUuid);
                 TraceContext.Emit("mobbemailadres", "abort", "no e-mail address on file; falling back to a letter");
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered, geenBerichtenbox);
             }
 
             TraceContext.Emit("mobbemailadres", "ok", "e-mail address on file");
@@ -379,7 +383,7 @@ namespace WebQueries.MOBB
                 ["klant.achternaam"] = partyData.Surname
             };
 
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false);
+            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, geenBerichtenbox: geenBerichtenbox);
 
             INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
 
@@ -413,7 +417,7 @@ namespace WebQueries.MOBB
                 _logger.LogWarning(
                     "Message {MessageId}: digitale-post (email) send not accepted by Notify NL ({Error}); falling back to letter, as nothing delivers this again.",
                     messageUuid, sendResponse.Error);
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered);
+                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered, geenBerichtenbox);
             }
 
             _logger.LogInformation("Message {MessageId}: digitale-post (email) send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
@@ -456,9 +460,14 @@ namespace WebQueries.MOBB
         /// <param name="isRedelivered">
         ///   Whether a failure returned from here makes the trigger come again; see <see cref="SendDigitalePostFallbackAsync"/>.
         /// </param>
+        /// <param name="geenBerichtenbox">
+        ///   Whether Logius refused the Berichtenbox because the citizen has none or no subscription; see
+        ///   <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
+        /// </param>
         private async Task<HttpRequestResponse> SendLetterFallbackAsync(
             JsonElement cloudEvent, Guid messageUuid, Guid partyId, string recipientBsn,
-            VtbMessage messageData, IQueryContext queryContext, bool wasGefaaldeNotificatie, bool isRedelivered)
+            VtbMessage messageData, IQueryContext queryContext, bool wasGefaaldeNotificatie, bool isRedelivered,
+            bool geenBerichtenbox)
         {
             _logger.LogInformation("Message {MessageId}: attempting letter fallback (was notificatie failed: {WasGefaaldeNotificatie}).",
                 messageUuid, wasGefaaldeNotificatie);
@@ -468,7 +477,8 @@ namespace WebQueries.MOBB
             if (ConfigExtensions.IsMessageBoxLetterWithoutCoverLetterEnabled())
             {
                 return await SendLetterWithoutCoverLetterAsync(
-                    cloudEvent, messageUuid, partyId, messageData, queryContext, wasGefaaldeNotificatie, isRedelivered);
+                    cloudEvent, messageUuid, partyId, messageData, queryContext, wasGefaaldeNotificatie, isRedelivered,
+                    geenBerichtenbox);
             }
 
             Adressering? adressering;
@@ -533,7 +543,8 @@ namespace WebQueries.MOBB
 
             // NOTE: Before the attachments, as for the Berichtenbox: a letter that already went out is not failed, or
             //       registered as not sent, because an attachment was deleted or is unreachable since.
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
+            string reference = await BuildReferenceAsync(
+                cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie, geenBerichtenbox);
 
             INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
 
@@ -562,7 +573,8 @@ namespace WebQueries.MOBB
                 .Select(document => document.Content!)
                 .ToList();
 
-            Dictionary<string, object> personalization = GetLetterPersonalization(adressering.Value, messageData, wasGefaaldeNotificatie);
+            Dictionary<string, object> personalization = GetLetterPersonalization(
+                adressering.Value, messageData, wasGefaaldeNotificatie, geenBerichtenbox);
 
             NotifySendResponse sendResponse = await notifyClient.SendLetterAsync(
                 _configuration.Notify.TemplateId.MessageBoxLetter().ToString(),
@@ -614,7 +626,7 @@ namespace WebQueries.MOBB
         /// </remarks>
         private async Task<HttpRequestResponse> SendLetterWithoutCoverLetterAsync(
             JsonElement cloudEvent, Guid messageUuid, Guid partyId, VtbMessage messageData, IQueryContext queryContext,
-            bool wasGefaaldeNotificatie, bool isRedelivered)
+            bool wasGefaaldeNotificatie, bool isRedelivered, bool geenBerichtenbox)
         {
             _logger.LogInformation(
                 "Message {MessageId}: {Variable} is switched on; sending the attachment as the letter, without an oplegbrief and without calling BRP.",
@@ -637,7 +649,8 @@ namespace WebQueries.MOBB
             TraceContext.Emit("brp", "ok", $"not called ({ConfigExtensions.MessageBoxLetterWithoutCoverLetter}): the address comes from the PDF");
 
             // NOTE: Checked before the attachments, like the template letter - see SendLetterFallbackAsync
-            string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie);
+            string reference = await BuildReferenceAsync(
+                cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, wasGefaaldeNotificatie, geenBerichtenbox);
 
             INotifyClient notifyClient = _notifyClientFactory.GetHttpClient(messageUuid.ToString());
 
@@ -800,13 +813,14 @@ namespace WebQueries.MOBB
         /// <c>wasMOBB</c>/<c>wasNotificatie</c> are deliberately passed as booleans, not pre-rendered text:
         /// the BPMN's own annotation on this step says the letter template "moet conditionals in template
         /// hebben" (must have conditionals in the template) - e.g. Notify NL's <c>((flag??text))</c> syntax
-        /// - so the Dutch upsell/reminder copy belongs in the template, not here. <c>wasMOBB</c> is
-        /// unconditionally <see langword="true"/>: every letter this scenario sends is, by construction, a
-        /// MOBB fallback (see <see cref="MessageBoxNotifyReference.Mobb"/>'s own remarks).
+        /// - so the Dutch upsell/reminder copy belongs in the template, not here. <c>wasMOBB</c> is only
+        /// <see langword="true"/> when Logius refused the Berichtenbox because the citizen has none or no
+        /// subscription, so the letter only then tells them to turn it on (#282); see
+        /// <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
         /// </para>
         /// </remarks>
         private static Dictionary<string, object> GetLetterPersonalization(
-            Adressering adressering, VtbMessage messageData, bool wasGefaaldeNotificatie)
+            Adressering adressering, VtbMessage messageData, bool wasGefaaldeNotificatie, bool geenBerichtenbox)
         {
             var personalization = new Dictionary<string, object>();
             int lineIndex = 1;
@@ -827,7 +841,7 @@ namespace WebQueries.MOBB
             }
 
             personalization["bericht"] = messageData.MessageText;
-            personalization["wasMOBB"] = true;
+            personalization["wasMOBB"] = geenBerichtenbox;
             personalization["wasNotificatie"] = wasGefaaldeNotificatie;
 
             return personalization;
@@ -895,13 +909,18 @@ namespace WebQueries.MOBB
                 // MOBB-technical-failure contactmoment step -> same digitale-post/letter fallback chain as
                 // MOBB-ineligibility or a synchronous send failure.
                 _logger.LogInformation("Message {MessageId}: MOBB delivery failed; attempting digitale-post/letter fallback.", reference.MessageId);
-                return await SendDigitalePostFallbackAsync(reference.CloudEvent, reference.MessageId, recipientBsn, partyData, reference.PartyId, queryContext, messageData, isRedelivered: false);
+                return await SendDigitalePostFallbackAsync(
+                    reference.CloudEvent, reference.MessageId, recipientBsn, partyData, reference.PartyId, queryContext, messageData,
+                    isRedelivered: false,
+                    geenBerichtenbox: reference.NotifyReason == MessageBoxReasonCodes.NietActiefOfGeabonneerd);
             }
 
             // BPMN: the email delivery-outcome gateway ("Notificatie gelukt?") -> "Nee" -> the email-failure
             // contactmoment step (flag "Was notificatie") -> falls through to letter.
             _logger.LogInformation("Message {MessageId}: digitale-post (email) delivery failed; attempting letter fallback.", reference.MessageId);
-            return await SendLetterFallbackAsync(reference.CloudEvent, reference.MessageId, reference.PartyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: true, isRedelivered: false);
+            return await SendLetterFallbackAsync(
+                reference.CloudEvent, reference.MessageId, reference.PartyId, recipientBsn, messageData, queryContext,
+                wasGefaaldeNotificatie: true, isRedelivered: false, reference.GeenBerichtenbox);
         }
 
         /// <summary>
@@ -988,8 +1007,13 @@ namespace WebQueries.MOBB
         ///   Whether a digitale-post (email) attempt failed before this send happened - only meaningful
         ///   for a letter fallback reference; see <see cref="MessageBoxNotifyReference.WasGefaaldeNotificatie"/>.
         /// </param>
+        /// <param name="geenBerichtenbox">
+        ///   Whether Logius refused the Berichtenbox because the citizen has none or no subscription; see
+        ///   <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
+        /// </param>
         private async Task<string> BuildReferenceAsync(
-            JsonElement cloudEvent, Guid messageUuid, Guid partyId, Uri messageTypeUri, bool mobb, bool wasGefaaldeNotificatie = false)
+            JsonElement cloudEvent, Guid messageUuid, Guid partyId, Uri messageTypeUri, bool mobb, bool wasGefaaldeNotificatie = false,
+            bool geenBerichtenbox = false)
         {
             var referenceData = new MessageBoxNotifyReference
             {
@@ -999,7 +1023,8 @@ namespace WebQueries.MOBB
                 PartyId = partyId,
                 Mobb = mobb,
                 WasGefaaldeNotificatie = wasGefaaldeNotificatie,
-                MessageTypeUri = messageTypeUri
+                MessageTypeUri = messageTypeUri,
+                GeenBerichtenbox = geenBerichtenbox
             };
 
             return await _serializer.Serialize(referenceData).CompressGZipAsync(CancellationToken.None);

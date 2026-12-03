@@ -20,6 +20,7 @@ namespace ZgwModels.Tests.Unit.Extensions
         // Letter-only, and the one a precompiled PDF actually fails with - it has to register a
         // failed contactmoment like any other failure, not be ignored as an unknown status.
         [TestCase(DeliveryStatuses.ValidationFailed, FeedbackTypes.Failure)]
+        [TestCase(DeliveryStatuses.VirusScanFailed, FeedbackTypes.Failure)]
         // Info
         [TestCase(DeliveryStatuses.Created, FeedbackTypes.Info)]
         [TestCase(DeliveryStatuses.Sending, FeedbackTypes.Info)]
