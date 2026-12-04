@@ -263,17 +263,17 @@ namespace Common.Constants
             /// <summary>
             /// The recipient has no e-mail address to send the notification to.
             /// </summary>
-            public const string NoEmailAddress = "Er is geen e-mailadres bekend om deze notificatie naar te versturen.";
+            public const string NoEmailAddress = "er is geen e-mailadres bekend om deze notificatie naar te versturen";
 
             /// <summary>
             /// Whether the notification was sent before could not be checked, so it was not sent (#247).
             /// </summary>
-            public const string AlreadySentUnknown = "Er kon niet worden nagegaan of deze notificatie al verstuurd was.";
+            public const string AlreadySentUnknown = "er kon niet worden nagegaan of deze notificatie al verstuurd was";
 
             /// <summary>
             /// Sending was refused or failed on a technical error.
             /// </summary>
-            public const string NotSent = "De notificatie kon door een technische fout niet worden verstuurd.";
+            public const string NotSent = "de notificatie kon door een technische fout niet worden verstuurd";
         }
     }
 }

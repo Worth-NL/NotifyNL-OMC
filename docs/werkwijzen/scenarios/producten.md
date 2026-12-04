@@ -127,9 +127,9 @@ Er wordt één klantcontact per eigenaar geregistreerd, elk met een eigen `betro
 
 | Uitkomst | Wanneer geregistreerd | Inhoud |
 |---|---|---|
-| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de vaste teksten voor een mislukte e-mail, gevolgd door de regel `Reden: Er is geen e-mailadres bekend om deze notificatie naar te versturen.` |
-| NotifyNL weigerde de verzending of gaf een fout | Direct | Mislukt contactmoment, idem, met `Reden: De notificatie kon door een technische fout niet worden verstuurd.` De foutmelding zelf staat alleen in de log (#281) |
-| Niet na te gaan of de notificatie al verstuurd was | Direct | Mislukt contactmoment, idem, met `Reden: Er kon niet worden nagegaan of deze notificatie al verstuurd was.` De foutmelding zelf staat alleen in de log |
+| Geen e-mailadres bekend | Direct | Mislukt contactmoment, met de vaste teksten voor een mislukte e-mail, gevolgd door de regel `Reden: er is geen e-mailadres bekend om deze notificatie naar te versturen` |
+| NotifyNL weigerde de verzending of gaf een fout | Direct | Mislukt contactmoment, idem, met `Reden: de notificatie kon door een technische fout niet worden verstuurd` De foutmelding zelf staat alleen in de log (#281) |
+| Niet na te gaan of de notificatie al verstuurd was | Direct | Mislukt contactmoment, idem, met `Reden: er kon niet worden nagegaan of deze notificatie al verstuurd was` De foutmelding zelf staat alleen in de log |
 | Verzending geaccepteerd, maar niet afgeleverd (permanente, tijdelijke of technische fout) | Later, vanuit de afleverstatus-callback | Mislukt contactmoment met de vaste teksten voor een mislukte e-mail en de `Reden:` die bij de bezorgstatus hoort |
 | Verzending geaccepteerd en afgeleverd | Later, vanuit de afleverstatus-callback | Onderwerp en inhoud worden met het notificatie-ID teruggehaald bij NotifyNL, zodat wordt vastgelegd wat de eigenaar daadwerkelijk ontvangen heeft |
 

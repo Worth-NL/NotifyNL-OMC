@@ -42,5 +42,24 @@ namespace Common.Tests.Unit.Constants
         {
             Assert.That(s_systemName.IsMatch(text), Is.False, text);
         }
+
+        private static IEnumerable<TestCaseData> AllReasons()
+        {
+            return typeof(UxMessages.Reasons).GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+                .Select(field => new TestCaseData((string)field.GetRawConstantValue()!)
+                    .SetName($"{nameof(Reason_IsWrittenLikeTheOthers)}({field.Name})"));
+        }
+
+        [TestCaseSource(nameof(AllReasons))]
+        public void Reason_IsWrittenLikeTheOthers(string reason)
+        {
+            // Every reason follows "Reden: " the same way: lower case, without a full stop
+            Assert.Multiple(() =>
+            {
+                Assert.That(char.IsLower(reason[0]), Is.True, reason);
+                Assert.That(reason, Does.Not.EndWith("."), reason);
+            });
+        }
     }
 }

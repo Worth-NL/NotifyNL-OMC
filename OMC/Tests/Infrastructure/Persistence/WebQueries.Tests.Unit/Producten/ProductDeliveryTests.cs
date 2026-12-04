@@ -291,7 +291,7 @@ namespace WebQueries.Tests.Unit.Producten
                 // The contactmoment says why, not only that it failed
                 this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
-                    It.Is<string[]>(messages => messages[1].Contains("Reden: Er is geen e-mailadres bekend"))), Times.Once);
+                    It.Is<string[]>(messages => messages[1].Contains("Reden: er is geen e-mailadres bekend"))), Times.Once);
             });
         }
 
