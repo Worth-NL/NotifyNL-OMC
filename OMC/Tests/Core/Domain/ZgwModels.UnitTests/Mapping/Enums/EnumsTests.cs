@@ -67,6 +67,7 @@ namespace ZgwModels.Tests.Unit.Mapping.Enums
         [TestCase(typeof(DeliveryStatuses), DeliveryStatuses.TemporaryFailure, "temporary-failure")]
         [TestCase(typeof(DeliveryStatuses), DeliveryStatuses.TechnicalFailure, "technical-failure")]
         [TestCase(typeof(DeliveryStatuses), DeliveryStatuses.ValidationFailed, "validation-failed")]
+        [TestCase(typeof(DeliveryStatuses), DeliveryStatuses.VirusScanFailed, "virus-scan-failed")]
         public void JsonSerializer_CustomEnumSerialization_FromEnglishEnum_ToDutchJson(Type testEnumType, int testEnumValue, string expectedJsonValue)
         {
             // Arrange
@@ -134,6 +135,7 @@ namespace ZgwModels.Tests.Unit.Mapping.Enums
         [TestCase("temporary-failure", typeof(DeliveryStatuses), DeliveryStatuses.TemporaryFailure)]
         [TestCase("technical-failure", typeof(DeliveryStatuses), DeliveryStatuses.TechnicalFailure)]
         [TestCase("validation-failed", typeof(DeliveryStatuses), DeliveryStatuses.ValidationFailed)]
+        [TestCase("virus-scan-failed", typeof(DeliveryStatuses), DeliveryStatuses.VirusScanFailed)]
         public void JsonSerializer_CustomEnumSerialization_FromDutchJson_ToEnglishEnum(string testJsonValue, Type testEnumType, int expectedEnumValue)
         {
             // Act

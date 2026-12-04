@@ -1,6 +1,7 @@
 // © 2026, Worth Systems.
 
 using Common.Settings.Configuration;
+using Common.Settings.Extensions;
 using Common.Tests.Utilities._TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -12,6 +13,7 @@ using WebQueries.DataQuerying.Models.Responses;
 using WebQueries.DataQuerying.Proxy.Interfaces;
 using WebQueries.DataSending.Clients.Factories.Interfaces;
 using WebQueries.DataSending.Clients.Interfaces;
+using WebQueries.DataSending.Models.Reponses;
 using WebQueries.MOBB;
 using WebQueries.MOBB.Interfaces;
 using WebQueries.MOBB.Models;
@@ -95,10 +97,15 @@ namespace WebQueries.Tests.Unit.MOBB
             var mockedServiceProvider = new Mock<IServiceProvider>(MockBehavior.Strict);
             mockedServiceProvider.Setup(mock => mock.GetService(typeof(BrpClient))).Returns(null!);
 
+            var mockedSerializer = new Mock<ISerializationService>(MockBehavior.Strict);
+            mockedSerializer
+                .Setup(mock => mock.Serialize(It.IsAny<MessageBoxNotifyReference>()))
+                .Returns("test-reference");
+
             this._scenario = new MessageBoxScenarioImplementation(
                 mockedDataQuery.Object,
                 mockedNotifyClientFactory.Object,
-                new Mock<ISerializationService>(MockBehavior.Strict).Object,
+                mockedSerializer.Object,
                 this._configuration,
                 mockedServiceProvider.Object,
                 NullLogger<MessageBoxScenarioImplementation>.Instance);
@@ -107,6 +114,8 @@ namespace WebQueries.Tests.Unit.MOBB
         [TearDown]
         public void CleanUpTests()
         {
+            Environment.SetEnvironmentVariable(ConfigExtensions.BrpUseTestAddress, null);
+            Environment.SetEnvironmentVariable(ConfigExtensions.AspNetCoreEnvironment, null);
             this._configuration.Dispose();
         }
 
@@ -140,6 +149,38 @@ namespace WebQueries.Tests.Unit.MOBB
             // Assert
             Assert.That(result.JsonResponse, Does.Contain("BRP"));
             this._mockedNotifyClient.VerifyNoOtherCalls();
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_NoEmailTemplate_LetterDoesNotAskForAnEmailAddress()
+        {
+            // NOTE: This gemeente sends no e-mails, so the letter must not ask the citizen for an e-mail address (#283)
+
+            // Arrange: the BRP test address lets the letter go through
+            Environment.SetEnvironmentVariable(ConfigExtensions.BrpUseTestAddress, "true");
+            Environment.SetEnvironmentVariable(ConfigExtensions.AspNetCoreEnvironment, "Test");
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Letter))
+                .ReturnsAsync(NotifyLookupResponse.NotFound());
+            this._mockedNotifyClient
+                .Setup(mock => mock.SendLetterAsync(It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), null))
+                .ReturnsAsync(NotifySendResponse.Success());
+
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true };
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+
+            // Assert: and no klantcontact for the e-mail step (the strict service provider has no telemetry)
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                It.IsAny<string>(),
+                It.Is<Dictionary<string, object>>(personalization => (bool)personalization["wasNotificatie"] == false),
+                It.IsAny<string>(),
+                null), Times.Once);
+            this._mockedNotifyClient.Verify(mock => mock.SendEmailAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()), Times.Never);
         }
     }
 }

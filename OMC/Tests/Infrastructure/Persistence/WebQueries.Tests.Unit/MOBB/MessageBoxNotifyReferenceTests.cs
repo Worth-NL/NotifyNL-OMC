@@ -156,5 +156,47 @@ namespace WebQueries.Tests.Unit.MOBB
             });
         }
         #endregion
+
+        #region GeenBerichtenbox (#282)
+        [Test]
+        public async Task GeenBerichtenboxFalse_IsNotWritten_SoTheReferenceStaysWhatItWas()
+        {
+            ISerializationService serializer = new SpecificSerializer();
+
+            string reference = await (await EncodeAsync(serializer, BuildReference(s_cloudEvent))).DecompressGZipAsync(CancellationToken.None);
+
+            Assert.That(reference, Does.Not.Contain(nameof(MessageBoxNotifyReference.GeenBerichtenbox)));
+        }
+
+        [Test]
+        public async Task GeenBerichtenboxTrue_IsWritten_AndReadBack()
+        {
+            ISerializationService serializer = new SpecificSerializer();
+            MessageBoxNotifyReference reference = BuildReference(s_cloudEvent);
+            reference.GeenBerichtenbox = true;
+
+            string encoded = await EncodeAsync(serializer, reference);
+            MessageBoxNotifyReference readBack = serializer.Deserialize<MessageBoxNotifyReference>(
+                await encoded.DecompressGZipAsync(CancellationToken.None));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(readBack.GeenBerichtenbox, Is.True);
+                Assert.That(encoded, Is.Not.EqualTo(EncodeAsync(serializer, BuildReference(s_cloudEvent)).Result));
+            });
+        }
+
+        [Test]
+        public async Task ReferenceFromBefore282_WithoutGeenBerichtenbox_ReadsAsFalse()
+        {
+            ISerializationService serializer = new SpecificSerializer();
+            string original = await EncodeAsync(serializer, BuildReference(s_cloudEvent));
+
+            MessageBoxNotifyReference readBack = serializer.Deserialize<MessageBoxNotifyReference>(
+                await original.DecompressGZipAsync(CancellationToken.None));
+
+            Assert.That(readBack.GeenBerichtenbox, Is.False);
+        }
+        #endregion
     }
 }

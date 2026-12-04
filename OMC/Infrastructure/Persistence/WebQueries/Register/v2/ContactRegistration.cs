@@ -204,10 +204,12 @@ namespace WebQueries.Register.v2
         internal const string NotifyNotificationIdKey = "notifyNotificationId";
 
         /// <summary>
-        /// The klantcontact's "metadata": the resource the notification was about and the id "Notify NL" gave it,
-        /// each only when known. OpenKlant takes string values of at most 255 characters.
+        /// The klantcontact's "metadata": the resource the notification was about, the id "Notify NL" gave it, and the
+        /// status and reason of its delivery receipt, each only when known. OpenKlant takes string values of at most 255
+        /// characters.
         /// </summary>
-        private static string Metadata(string? originalResourceUrl, Guid notifyNotificationId)
+        private static string Metadata(
+            string? originalResourceUrl, Guid notifyNotificationId, string? notifyStatus = null, string? notifyReason = null)
         {
             Dictionary<string, string> metadata = [];
 
@@ -221,7 +223,19 @@ namespace WebQueries.Register.v2
                 metadata[NotifyNotificationIdKey] = notifyNotificationId.ToString();
             }
 
+            if (!string.IsNullOrWhiteSpace(notifyStatus))
+            {
+                metadata["notifyStatus"] = Truncate255(notifyStatus);
+            }
+
+            if (!string.IsNullOrWhiteSpace(notifyReason))
+            {
+                metadata["notifyReden"] = Truncate255(notifyReason);
+            }
+
             return JsonSerializer.Serialize(metadata);
+
+            static string Truncate255(string value) => value.Length <= 255 ? value : value[..255];
         }
 
         /// <summary>
@@ -338,12 +352,9 @@ namespace WebQueries.Register.v2
             // including a missing value, means OMC does nothing more of its own for this contact
             string safeFurtherActionTaken = messages.Count > 4 && messages[4] == "true" ? "true" : "false";
 
-            // Escape string values safely
-            // Prefixes the subject with a short channel label (e.g. "[MOBB]", "[MOBB-fallback: e-mail]") so
-            // the multiple possible outputs for the same Bericht (MOBB / e-mail fallback / letter fallback)
-            // are clearly distinguishable in a portal listing a Bericht's contactmomenten - see the BPMN's
-            // shared success-contactmoment step's own annotation ("meerdere outputs... duidelijk weergegeven").
-            string safeSubject = JsonSerializer.Serialize($"[{BuildChannelLabel(reference, notificationMethod)}] {userMessageSubject}");
+            // Escape string values safely. The subject is registered as it is, without a label of its own (#281):
+            // "kanaal" already says which channel it went out over.
+            string safeSubject = JsonSerializer.Serialize(userMessageSubject);
             string safeBody = JsonSerializer.Serialize(ContactMomentContent.Truncate(userMessageBody));
             string safeKanaal = JsonSerializer.Serialize(notificationMethod.ToKanaal());
             string safeHoofdOnderwerpType = JsonSerializer.Serialize(HoofdOnderwerpType(reference.MessageTypeUri));
@@ -358,7 +369,7 @@ namespace WebQueries.Register.v2
                    $"\"vertrouwelijk\":true," +
                    $"\"plaatsgevondenOp\":\"{sentAt:O}\"," +
                    $"\"hoofdOnderwerpType\":{safeHoofdOnderwerpType}," +                     // The Bericht's BerichtType
-                   $"\"metadata\":{Metadata(originalResourceUrl: null, reference.NotifyNotificationId)}" +
+                   $"\"metadata\":{Metadata(originalResourceUrl: null, reference.NotifyNotificationId, reference.NotifyStatus, reference.NotifyReason)}" +
                    $"}}," +
                    $"\"betrokkene\":{{" +
                    $"\"wasPartij\":{{\"uuid\":\"{reference.PartyId}\"}}," +
@@ -374,22 +385,6 @@ namespace WebQueries.Register.v2
                    $"}}" +
                    $"}}" +
                    $"}}";
-        }
-
-        /// <summary>
-        /// Builds a short, human-readable label distinguishing which channel a MOBB Bericht's contactmoment
-        /// actually went out over, and why - for display in a portal's list of a Bericht's contactmomenten.
-        /// </summary>
-        private static string BuildChannelLabel(MessageBoxNotifyReference reference, NotifyMethods notificationMethod)
-        {
-            if (reference.Mobb)
-            {
-                return "MOBB";
-            }
-
-            return reference.WasGefaaldeNotificatie
-                ? $"MOBB-fallback: {notificationMethod} (na mislukte notificatie)"
-                : $"MOBB-fallback: {notificationMethod}";
         }
         #endregion
     }

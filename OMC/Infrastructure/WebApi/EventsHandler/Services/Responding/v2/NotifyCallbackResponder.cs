@@ -384,11 +384,12 @@ namespace EventsHandler.Services.Responding.v2
 
             string reason = status switch
             {
-                DeliveryStatuses.PermanentFailure => "het e-mailadres bestaat niet of kan niet worden bereikt (permanente fout)",
-                DeliveryStatuses.TemporaryFailure => "de mailbox was tijdelijk niet bereikbaar (tijdelijke fout)",
-                DeliveryStatuses.TechnicalFailure => "er is een technische fout opgetreden bij het versturen",
-                DeliveryStatuses.ValidationFailed => "de notificatie is door NotifyNL afgekeurd (validatiefout)",
-                _ => $"bezorgstatus: {status}"
+                DeliveryStatuses.PermanentFailure => UxMessages.Reasons.PermanentFailure,
+                DeliveryStatuses.TemporaryFailure => UxMessages.Reasons.TemporaryFailure,
+                DeliveryStatuses.TechnicalFailure => UxMessages.Reasons.TechnicalFailure,
+                DeliveryStatuses.ValidationFailed => UxMessages.Reasons.ValidationFailed,
+                DeliveryStatuses.VirusScanFailed => UxMessages.Reasons.VirusScanFailed,
+                _ => string.Format(UxMessages.Reasons.OtherStatus, status)
             };
 
             if (string.IsNullOrWhiteSpace(body))
@@ -417,6 +418,13 @@ namespace EventsHandler.Services.Responding.v2
         ///     was not sent because an attachment could not be fetched, the body also names that document (#271).
         ///   </para>
         ///   <para>
+        ///     Whether the Bericht was delivered is decided by the status alone; Logius' reason ("detailed_status_code")
+        ///     only matters when it was not (#262). <see cref="MessageBoxReasonCodes.BerichtBestaatAl"/>: the citizen
+        ///     already has it, so no fallback and no klantcontact. <see cref="MessageBoxReasonCodes.NietActiefOfGeabonneerd"/>:
+        ///     not a failed contact, so no klantcontact once the next channel was started. Every other reason, and none,
+        ///     is a failed klantcontact. A delivery with a warning is delivered, whatever its reason.
+        ///   </para>
+        ///   <para>
         ///     The HTTP response still reflects whether the registration itself succeeded. When it failed,
         ///     "Notify NL" retries this callback; the fallback then finds its own earlier send and does not send
         ///     again (#247), and the registration finds the klantcontact it already wrote, so only what is still
@@ -431,6 +439,20 @@ namespace EventsHandler.Services.Responding.v2
                 feedbackType == FeedbackTypes.Failure ? LogLevel.Warning : LogLevel.Information,
                 $"[MOBB callback] Message {reference.MessageId} (party {reference.PartyId}): channel {notificationMethod} reported {feedbackType}.");
 
+            // Whether the Bericht was delivered is decided by the status; Logius' reason only matters when it was not
+            string? reason = feedbackType == FeedbackTypes.Failure && notificationMethod == NotifyMethods.Mobb
+                ? callback.DetailedStatusCode
+                : null;
+
+            if (reason == MessageBoxReasonCodes.BerichtBestaatAl)
+            {
+                OmcController.LogApiResponse(
+                    LogLevel.Information,
+                    $"[MOBB callback] Message {reference.MessageId}: Logius reports {reason}; the citizen already has it, no fallback and no klantcontact.");
+
+                return HttpRequestResponse.Success($"Bericht already delivered ({reason}); no fallback and no klantcontact.");
+            }
+
             NotificationData notificationData = await GetObjectScenarioNotificationDataAsync(notificationMethod, callback.Id);
 
             (string subject, string body) = feedbackType == FeedbackTypes.Success && notificationMethod == NotifyMethods.Mobb
@@ -441,6 +463,18 @@ namespace EventsHandler.Services.Responding.v2
             (bool furtherActionTaken, string? followUpNote) = feedbackType == FeedbackTypes.Failure
                 ? await ContinueMessageBoxFallbackAsync(reference, notificationMethod)
                 : (false, null);
+
+            // NOTE: Only when the next channel was started: it registers a klantcontact of its own. When it could not be,
+            //       nothing more is coming for this Bericht, so the failed klantcontact is still registered as the record
+            //       that calls for manual follow-up.
+            if (reason == MessageBoxReasonCodes.NietActiefOfGeabonneerd && furtherActionTaken)
+            {
+                OmcController.LogApiResponse(
+                    LogLevel.Information,
+                    $"[MOBB callback] Message {reference.MessageId}: Logius reports {reason}; next channel started, no klantcontact for the Berichtenbox.");
+
+                return HttpRequestResponse.Success($"No Berichtenbox or no subscription ({reason}); next channel started, no klantcontact.");
+            }
 
             return await _telemetry.ReportMessageBoxCompletionAsync(
                 reference,

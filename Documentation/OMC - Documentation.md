@@ -960,7 +960,7 @@ To work properly **OMC** always requires these mandatory _environment variables_
 
 `OMC_CONTEXT_PATH`
 
-> Defines the base path under which the OMC API is hosted (e.g., `/omc`). This is useful when the application is served behind a reverse proxy or gateway that requires a specific route prefix. By default empty string "".
+> Defines the base path under which the OMC API is hosted (e.g., `/omc`). This is useful when the application is served behind a reverse proxy or gateway that requires a specific route prefix. By default empty string "". A trailing "/" is dropped and "/" alone means no base path; OMC does not start when the value does not start with a single "/", or holds "//" or a backslash.
 
 </br>
 

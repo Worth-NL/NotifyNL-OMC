@@ -233,8 +233,7 @@ namespace WebQueries.Producten
 
             if (!recipient.IsReachable)
             {
-                await RegisterFailureAsync(reference,
-                    "Er is geen e-mailadres bekend om deze notificatie naar te versturen.");
+                await RegisterFailureAsync(reference, UxMessages.Reasons.NoEmailAddress);
 
                 return Delivery.Failed;
             }
@@ -256,7 +255,7 @@ namespace WebQueries.Producten
 
                 if (lookup.IsFailure)
                 {
-                    await RegisterFailureAsync(reference, $"Kon bij NotifyNL niet nagaan of deze notificatie al verstuurd was: {lookup.Error}");
+                    await RegisterFailureAsync(reference, UxMessages.Reasons.AlreadySentUnknown, lookup.Error);
 
                     return Delivery.Failed;
                 }
@@ -279,14 +278,17 @@ namespace WebQueries.Producten
             catch (Exception exception)
             {
                 // A throw here is the same outcome as a refusal, and it must not stop the other owners.
-                await RegisterFailureAsync(reference, exception.Message);
+                await RegisterFailureAsync(reference, UxMessages.Reasons.NotSent, exception.Message);
 
                 return Delivery.Failed;
             }
 
             if (response.IsFailure)
             {
-                await RegisterFailureAsync(reference, response.Error);
+                await RegisterFailureAsync(
+                    reference,
+                    response.IsInvalidEmailAddress ? UxMessages.Reasons.InvalidEmailAddress : UxMessages.Reasons.NotSent,
+                    response.Error);
 
                 return Delivery.Failed;
             }
@@ -308,11 +310,15 @@ namespace WebQueries.Producten
         ///   These never reach "Notify NL", so no delivery receipt is coming and nothing can fetch back
         ///   what was rendered. The configured failure wording stands in for it, the same wording the
         ///   e-mail and SMS scenarios use when a receipt reports a failure.
+        ///   <para>
+        ///     <paramref name="reason"/> is read by the employee and the citizen, so it never names a system (#281);
+        ///     <paramref name="detail"/>, such as the error a request returned, goes to the log only.
+        ///   </para>
         /// </remarks>
-        private async Task RegisterFailureAsync(ProductNotifyReference reference, string reason)
+        private async Task RegisterFailureAsync(ProductNotifyReference reference, string reason, string? detail = null)
         {
             this._logger.LogWarning(
-                "Could not notify an eigenaar of product {ProductId}: {Reason}", reference.ProductId, reason);
+                "Could not notify an eigenaar of product {ProductId}: {Reason} {Detail}", reference.ProductId, reason, detail);
 
             try
             {

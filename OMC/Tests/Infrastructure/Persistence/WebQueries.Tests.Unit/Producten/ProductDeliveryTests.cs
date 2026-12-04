@@ -1,5 +1,6 @@
 // © 2026, Worth Systems.
 
+using Common.Constants;
 using Common.Settings.Configuration;
 using Common.Tests.Utilities._TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -290,7 +291,7 @@ namespace WebQueries.Tests.Unit.Producten
                 // The contactmoment says why, not only that it failed
                 this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
-                    It.Is<string[]>(messages => messages[1].Contains("Reden: Er is geen e-mailadres bekend"))), Times.Once);
+                    It.Is<string[]>(messages => messages[1].Contains("Reden: er is geen e-mailadres bekend"))), Times.Once);
             });
         }
 
@@ -322,10 +323,41 @@ namespace WebQueries.Tests.Unit.Producten
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
                     It.Is<string[]>(messages => messages[2] == "false")), Times.Once);
 
-                // What "Notify NL" refused with ends up in the contactmoment
+                // The contactmoment gives a reason without naming a system; the refusal itself goes to the log only (#281)
                 this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
                     It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
-                    It.Is<string[]>(messages => messages[1].Contains("Reden: Template not found"))), Times.Once);
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.NotSent}") &&
+                        !messages[1].Contains("Template not found"))), Times.Once);
+            });
+        }
+
+        [Test]
+        public async Task ProcessProductAsync_InvalidEmailAddress_ReasonSaysSoAsync()
+        {
+            // Arrange
+            SetupProductWithOwners("jane@example");
+            SetupContactMomentSucceeds();
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.SendEmailAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()))
+                .ReturnsAsync(NotifySendResponse.Failure(
+                    "Status code: 400. Error: {\"status_code\":400,\"errors\":[{\"error\":\"ValidationError\",\"message\":\"email_address Not a valid email address\"}]}"));
+
+            // Act
+            HttpRequestResponse response = await this._scenario.ProcessProductAsync(GetProductNotification());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.IsSuccess, Is.True);
+
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.InvalidEmailAddress}") &&
+                        !messages[1].Contains("ValidationError"))), Times.Once);
             });
         }
 
@@ -355,6 +387,13 @@ namespace WebQueries.Tests.Unit.Producten
 
                 VerifySendCount(Times.Exactly(2));
                 VerifyContactMomentCount(Times.Once());
+
+                // The exception itself goes to the log only (#281)
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.NotSent}") &&
+                        !messages[1].Contains("Notify is down"))), Times.Once);
             });
         }
 
@@ -553,6 +592,13 @@ namespace WebQueries.Tests.Unit.Producten
 
                 VerifySendCount(Times.Never());
                 VerifyContactMomentCount(Times.Once());
+
+                // No system named in the klantcontact (#281)
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.AlreadySentUnknown}") &&
+                        !messages[1].Contains("Notify"))), Times.Once);
             });
         }
         #endregion

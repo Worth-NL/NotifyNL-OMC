@@ -192,7 +192,7 @@ namespace Common.Constants
             /// <summary>
             /// OMC may not read the document (401, 403), e.g. its vertrouwelijkheidaanduiding. {0} - the HTTP status code.
             /// </summary>
-            public const string NoAccess = "het OMC heeft geen toegang tot het document in de Documenten API (HTTP {0})";
+            public const string NoAccess = "er is geen toegang tot het document in de Documenten API (HTTP {0})";
 
             /// <summary>
             /// The Documenten API refused the request with another 4xx. {0} - the HTTP status code.
@@ -218,6 +218,67 @@ namespace Common.Constants
             /// The Documenten API did not answer at all.
             /// </summary>
             public const string Unreachable = "de Documenten API was niet bereikbaar";
+        }
+
+        /// <summary>
+        /// Why a notification did not reach the citizen: added to the body of a failed klantcontact as "Reden: ...".
+        /// </summary>
+        /// <remarks>
+        ///   Written for the employee and the citizen who read the klantcontact, so they never name a system (#281). The
+        ///   technical detail, such as the error a request returned, goes to the log only.
+        /// </remarks>
+        public static class Reasons
+        {
+            /// <summary>
+            /// The e-mail address does not exist or cannot be reached ("permanent-failure").
+            /// </summary>
+            public const string PermanentFailure = "het e-mailadres bestaat niet of kan niet worden bereikt (permanente fout)";
+
+            /// <summary>
+            /// The mailbox was full or unreachable for a while ("temporary-failure").
+            /// </summary>
+            public const string TemporaryFailure = "de mailbox was tijdelijk niet bereikbaar (tijdelijke fout)";
+
+            /// <summary>
+            /// Sending failed on a technical error ("technical-failure").
+            /// </summary>
+            public const string TechnicalFailure = "er is een technische fout opgetreden bij het versturen";
+
+            /// <summary>
+            /// The notification was refused after it was accepted, e.g. a PDF that does not meet the letter specification
+            /// ("validation-failed").
+            /// </summary>
+            public const string ValidationFailed = "de notificatie is afgekeurd (validatiefout)";
+
+            /// <summary>
+            /// The virus scan found a virus in an attachment ("virus-scan-failed").
+            /// </summary>
+            public const string VirusScanFailed = "er is een virus gevonden in een bijlage";
+
+            /// <summary>
+            /// Any other failed delivery status. {0} - the status.
+            /// </summary>
+            public const string OtherStatus = "bezorgstatus: {0}";
+
+            /// <summary>
+            /// The recipient has no e-mail address to send the notification to.
+            /// </summary>
+            public const string NoEmailAddress = "er is geen e-mailadres bekend om deze notificatie naar te versturen";
+
+            /// <summary>
+            /// The e-mail address was refused as invalid before anything was sent (#283).
+            /// </summary>
+            public const string InvalidEmailAddress = "het e-mailadres is ongeldig";
+
+            /// <summary>
+            /// Whether the notification was sent before could not be checked, so it was not sent (#247).
+            /// </summary>
+            public const string AlreadySentUnknown = "er kon niet worden nagegaan of deze notificatie al verstuurd was";
+
+            /// <summary>
+            /// Sending was refused or failed on a technical error.
+            /// </summary>
+            public const string NotSent = "de notificatie kon door een technische fout niet worden verstuurd";
         }
     }
 }
