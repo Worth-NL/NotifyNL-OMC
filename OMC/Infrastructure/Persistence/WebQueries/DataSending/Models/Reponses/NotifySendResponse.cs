@@ -31,6 +31,14 @@ namespace WebQueries.DataSending.Models.Reponses
         public bool IsSent { get; }
 
         /// <summary>
+        /// Whether "Notify NL" refused the notification because the e-mail address is invalid (#283). It answers that
+        /// with a 400 "ValidationError" whose message is "email_address Not a valid email address".
+        /// </summary>
+        public bool IsInvalidEmailAddress
+            => this.IsFailure &&
+               this.Error?.Contains("email_address Not a valid email address", StringComparison.OrdinalIgnoreCase) == true;
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="NotifySendResponse"/> struct.
         /// </summary>
         private NotifySendResponse(bool isSuccess, string error, bool isSent = false)

@@ -56,6 +56,34 @@ namespace WebQueries.Tests.Unit.DataSending.Models
         }
         #endregion
 
+        #region IsInvalidEmailAddress (#283)
+        [TestCase("Status code: 400. Error: {\"status_code\":400,\"errors\":[{\"error\":\"ValidationError\",\"message\":\"email_address Not a valid email address\"}]}")]
+        [TestCase("email_address not a valid email address")]
+        public void Failure_InvalidEmailAddress_IsRecognised(string error)
+        {
+            Assert.That(NotifySendResponse.Failure(error).IsInvalidEmailAddress, Is.True);
+        }
+
+        [TestCase("Status code: 400. Error: Can't send to this recipient using a team-only API key")]
+        [TestCase("Status code: 400. Error: phone_number Not a valid phone number")]
+        [TestCase("Status code: 429. Error: Exceeded rate limit for key type LIVE of 3000 requests per 60 seconds")]
+        [TestCase(TestError)]
+        public void Failure_OtherError_IsNoInvalidEmailAddress(string error)
+        {
+            Assert.That(NotifySendResponse.Failure(error).IsInvalidEmailAddress, Is.False);
+        }
+
+        [Test]
+        public void Success_IsNoInvalidEmailAddress()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(NotifySendResponse.Success().IsInvalidEmailAddress, Is.False);
+                Assert.That(default(NotifySendResponse).IsInvalidEmailAddress, Is.False);
+            });
+        }
+        #endregion
+
         #region Failure_Unknown()
         [Test]
         public void FailureUnknown_IsSuccess_IsFalse()

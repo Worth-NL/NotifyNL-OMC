@@ -158,26 +158,11 @@ namespace WebQueries.Tests.Unit.MOBB
             //       a failed notificatie ("wasNotificatie"), which its template would tell the citizen.
 
             // Arrange
-            this._mockedQueryContext
-                .Setup(mock => mock.GetPartyDataAsync(null, TestBsn, null, false, true))
-                .ReturnsAsync(new CommonPartyData
-                {
-                    Uri = new Uri("https://openklant.test/partijen/22222222-2222-2222-2222-222222222222"),
-                    Name = "Jane",
-                    Surname = "Doe",
-                    EmailAddress = "citizen@example.com"
-                });
-            this._mockedNotifyClient
-                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Email))
-                .ReturnsAsync(NotifyLookupResponse.NotFound());
-            this._mockedNotifyClient
-                .Setup(mock => mock.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()))
-                .ReturnsAsync(NotifySendResponse.Failure("503 Service Unavailable"));
-
-            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true };
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure("503 Service Unavailable"));
+            SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
 
             // Act
-            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
 
             // Assert
             Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
@@ -187,6 +172,235 @@ namespace WebQueries.Tests.Unit.MOBB
                 It.IsAny<string>(),
                 null), Times.Once);
         }
+
+        #region The e-mail step (#283)
+        private const string InvalidEmailAddressError =
+            "Status code: 400. Error: {\"status_code\":400,\"errors\":[{\"error\":\"ValidationError\",\"message\":\"email_address Not a valid email address\"}]}";
+
+        private Moq.Language.Flow.ISetup<INotifyClient, Task<NotifySendResponse>> SetUpEmail()
+        {
+            this._mockedQueryContext
+                .Setup(mock => mock.GetPartyDataAsync(null, TestBsn, null, false, true))
+                .ReturnsAsync(new CommonPartyData
+                {
+                    Uri = new Uri("https://openklant.test/partijen/22222222-2222-2222-2222-222222222222"),
+                    Name = "Jane",
+                    Surname = "Doe",
+                    EmailAddress = "citizen@example"
+                });
+            this._mockedNotifyClient
+                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Email))
+                .ReturnsAsync(NotifyLookupResponse.NotFound());
+
+            return this._mockedNotifyClient
+                .Setup(mock => mock.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()));
+        }
+
+        private static MessageBoxNotifyReference BuildMobbReference()
+        {
+            return new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true };
+        }
+
+        private static void VerifyEmailRegisteredAsFailed(Mock<ITelemetryService> mockedTelemetry, string reason, bool furtherActionTaken)
+        {
+            mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                It.Is<MessageBoxNotifyReference>(reference =>
+                    reference.MessageId == s_messageUuid &&
+                    !reference.Mobb &&
+                    !reference.WasGefaaldeNotificatie &&
+                    reference.NotifyNotificationId == MessageBoxNotifyReference.NotSentNotificationId),
+                NotifyMethods.Email,
+                It.IsAny<string>(),
+                It.Is<string[]>(messages =>
+                    messages[0] == UxMessages.Email.FailureSubject &&
+                    messages[1] == $"{UxMessages.Email.FailureBody}\n\nReden: {reason}" &&
+                    messages[2] == "false" &&                                     // indicatieContactGelukt
+                    messages[4] == (furtherActionTaken ? "true" : "false"))),     // verdereActieOndernomen
+                Times.Once);
+            mockedTelemetry.VerifyNoOtherCalls();
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_NoEmailAddress_LetterAsksForOne_NoKlantcontactForTheEmail()
+        {
+            // NOTE: The gemeente sends e-mails, but the citizen gave no address: nothing was tried, so no klantcontact
+            //       (the strict service provider has no telemetry), but the letter asks them to add one.
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+            VerifyLetterSent(wasMobb: false, wasNotificatie: true);
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_InvalidEmailAddress_LetterAsksToCorrectIt_RegistersTheFailedEmail()
+        {
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: true);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.InvalidEmailAddress, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_InvalidEmailAddress_SendsTheLetter_RegistersTheFailedEmail()
+        {
+            // NOTE: Delivering the CloudEvent again would not make the address valid, so the letter goes out now
+
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                Assert.That(result.IsSent, Is.True);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: true);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.InvalidEmailAddress, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_InvalidEmailAddress_RegistrationFails_ReturnsFailure_SoItIsDeliveredAgain()
+        {
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+            SetUpTelemetry(HttpRequestResponse.Failure("OpenKlant unavailable"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert: the letter went out; delivered again, it is found as sent before and the registration retried
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsFailure, Is.True);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: true);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_InvalidEmailAddress_LetterSentBefore_RegistersTheFailedEmail()
+        {
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+            this._mockedNotifyClient
+                .Setup(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Letter))
+                .ReturnsAsync(NotifyLookupResponse.Found(Guid.NewGuid().ToString(), "delivered"));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.InvalidEmailAddress, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public void ProcessCloudEventAsync_InvalidEmailAddress_LetterAttachmentCannotBeFetchedForNow_RegistersNothingYet()
+        {
+            // NOTE: Open Notificaties delivers it again, so the klantcontact waits for the letter's final outcome
+
+            // Arrange
+            SetUpAttachmentThatCannotBeFetched(HttpStatusCode.BadGateway);
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+
+            // Act & Assert: the strict service provider has no telemetry
+            Assert.ThrowsAsync<AttachmentUnavailableException>(() => this._scenario.ProcessCloudEventAsync(BuildCloudEvent()));
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_EmailNotAcceptedByNotify_RegistersTheFailedEmail()
+        {
+            // NOTE: The citizen wanted the e-mail and the gemeente wanted to send it, so it is registered as not sent
+
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure("Status code: 400. Error: Can't send to this recipient using a team-only API key"));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.NotSent, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_NotifyUnreachable_StillSendsTheLetter_RegistersTheFailedEmail()
+        {
+            // NOTE: Until now the exception ended the fallback chain, without a letter
+
+            // Arrange
+            SetUpEmail().ThrowsAsync(new HttpRequestException("No such host is known."));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.NotSent, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_NotifyUnreachable_ReturnsFailure_SoItIsDeliveredAgain()
+        {
+            // Arrange
+            SetUpEmail().ThrowsAsync(new HttpRequestException("No such host is known."));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert: no letter, and no klantcontact (the strict service provider has no telemetry)
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsFailure, Is.True);
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            });
+        }
+
+        [Test]
+        public void HandleDeliveryFailureAsync_MobbFailed_EmailNotAccepted_LetterThrows_RegistersTheFailedEmailForFollowUp()
+        {
+            // Arrange
+            SetUpAttachmentThatCannotBeFetched(HttpStatusCode.BadGateway);
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure("503 Service Unavailable"));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act & Assert: the letter's own failure goes on to the klantcontact of the failed Berichtenbox, as before
+            Assert.ThrowsAsync<AttachmentUnavailableException>(() =>
+                this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb));
+            VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.NotSent, furtherActionTaken: false);
+        }
+        #endregion
 
         #region wasMOBB (#282)
         private void VerifyLetterSent(bool wasMobb, bool wasNotificatie)
@@ -206,9 +420,9 @@ namespace WebQueries.Tests.Unit.MOBB
             // Act
             HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
 
-            // Assert
+            // Assert: no e-mail address, so the letter asks for one (#283)
             Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
-            VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+            VerifyLetterSent(wasMobb: false, wasNotificatie: true);
         }
 
         [Test]
@@ -228,7 +442,7 @@ namespace WebQueries.Tests.Unit.MOBB
 
             // Assert
             Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
-            VerifyLetterSent(wasMobb: true, wasNotificatie: false);
+            VerifyLetterSent(wasMobb: true, wasNotificatie: true);  // No e-mail address, so it asks for one too (#283)
         }
 
         [TestCase("TechnischProbleem")]
@@ -247,7 +461,7 @@ namespace WebQueries.Tests.Unit.MOBB
 
             // Assert
             Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
-            VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+            VerifyLetterSent(wasMobb: false, wasNotificatie: true);  // No e-mail address, so it asks for one (#283)
         }
 
         [TestCase(true)]

@@ -40,6 +40,11 @@ namespace WebQueries.MOBB
         private const int MaxAttachments = 2;
 
         /// <summary>
+        /// How the response of a step that was sent before starts; see <see cref="CheckNotAlreadySentAsync"/>.
+        /// </summary>
+        private const string AlreadySentPrefix = "Already sent:";
+
+        /// <summary>
         /// The only Open VTB Berichten CloudEvent type that should trigger processing. Confirmed against
         /// https://github.com/maykinmedia/open-vtb/blob/main/docs/installation/cloud_events.rst: Berichten
         /// currently emits only two types, "bericht-geregistreerd" (fired on POST, before the message is
@@ -366,10 +371,14 @@ namespace WebQueries.MOBB
 
             if (string.IsNullOrEmpty(partyData.EmailAddress))
             {
-                // BPMN: the digitale-post eligibility gateway ("Nee, geen digitale post") -> straight to letter.
+                // BPMN: the digitale-post eligibility gateway ("Nee, geen digitale post") -> straight to letter. Nothing
+                // was attempted, so no klantcontact for the e-mail step; but the gemeente does send e-mails, so the
+                // letter asks the citizen to add an e-mail address (#283).
                 _logger.LogInformation("Message {MessageId}: no email address on file; going straight to letter fallback.", messageUuid);
                 TraceContext.Emit("mobbemailadres", "abort", "no e-mail address on file; falling back to a letter");
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered, geenBerichtenbox);
+                return await SendLetterFallbackAsync(
+                    cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered,
+                    geenBerichtenbox, askForEmailAddress: true);
             }
 
             TraceContext.Emit("mobbemailadres", "ok", "e-mail address on file");
@@ -390,11 +399,35 @@ namespace WebQueries.MOBB
                 return alreadyHandled;
             }
 
-            NotifySendResponse sendResponse = await notifyClient.SendEmailAsync(
-                partyData.EmailAddress,
-                emailTemplateId.ToString(),
-                personalization,
-                reference);
+            NotifySendResponse sendResponse;
+            try
+            {
+                sendResponse = await notifyClient.SendEmailAsync(
+                    partyData.EmailAddress,
+                    emailTemplateId.ToString(),
+                    personalization,
+                    reference);
+            }
+            catch (Exception exception)
+            {
+                // Notify NL could not be reached at all (no connection, a timeout): not accepted either, so handled
+                // the same way rather than ending the fallback chain without a letter (#283)
+                _logger.LogWarning(exception, "Message {MessageId}: digitale-post (email) send could not reach Notify NL.", messageUuid);
+                sendResponse = NotifySendResponse.Failure(exception.Message);
+            }
+
+            if (sendResponse.IsInvalidEmailAddress)
+            {
+                // The citizen's e-mail address is wrong, and trying again will not change that: like an e-mail that
+                // bounced, a failed klantcontact, and the letter asks the citizen to correct the address (#283)
+                TraceContext.Emit("notify-email", "fail", "e-mail address refused by Notify NL as invalid; falling back to a letter");
+                _logger.LogWarning(
+                    "Message {MessageId}: digitale-post (email) refused by Notify NL, the e-mail address is invalid; falling back to letter.",
+                    messageUuid);
+                return await SendLetterAndRegisterFailedEmailAsync(
+                    cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, isRedelivered, geenBerichtenbox,
+                    askForEmailAddress: true, UxMessages.Reasons.InvalidEmailAddress, "e-mail address is invalid");
+            }
 
             if (sendResponse.IsFailure && isRedelivered)
             {
@@ -410,12 +443,15 @@ namespace WebQueries.MOBB
             if (sendResponse.IsFailure)
             {
                 // Delivery-receipt path: nothing delivers this again, so the letter rather than nothing at all. Not
-                // as a failed notificatie: the e-mail was never sent, so the letter must not say it failed.
+                // as a failed notificatie: the e-mail was never sent, so the letter must not say it failed. The
+                // citizen and the gemeente did want the e-mail, so a failed klantcontact says it was not sent (#283).
                 TraceContext.Emit("notify-email", "fail", $"not accepted by Notify NL, falling back to a letter: {sendResponse.Error}");
                 _logger.LogWarning(
                     "Message {MessageId}: digitale-post (email) send not accepted by Notify NL ({Error}); falling back to letter, as nothing delivers this again.",
                     messageUuid, sendResponse.Error);
-                return await SendLetterFallbackAsync(cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false, isRedelivered, geenBerichtenbox);
+                return await SendLetterAndRegisterFailedEmailAsync(
+                    cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, isRedelivered, geenBerichtenbox,
+                    askForEmailAddress: false, UxMessages.Reasons.NotSent, $"not accepted by Notify NL: {sendResponse.Error}");
             }
 
             _logger.LogInformation("Message {MessageId}: digitale-post (email) send accepted by Notify NL; awaiting delivery-receipt callback.", messageUuid);
@@ -462,10 +498,15 @@ namespace WebQueries.MOBB
         ///   Whether Logius refused the Berichtenbox because the citizen has none or no subscription; see
         ///   <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
         /// </param>
+        /// <param name="askForEmailAddress">
+        ///   Whether the letter asks the citizen to add or correct an e-mail address, because the e-mail step had none
+        ///   or an invalid one (#283). Only in the personalisation, like <paramref name="wasGefaaldeNotificatie"/>; never
+        ///   in the reference, so the letter's reference does not change.
+        /// </param>
         private async Task<HttpRequestResponse> SendLetterFallbackAsync(
             JsonElement cloudEvent, Guid messageUuid, Guid partyId, string recipientBsn,
             VtbMessage messageData, IQueryContext queryContext, bool wasGefaaldeNotificatie, bool isRedelivered,
-            bool geenBerichtenbox)
+            bool geenBerichtenbox, bool askForEmailAddress = false)
         {
             _logger.LogInformation("Message {MessageId}: attempting letter fallback (was notificatie failed: {WasGefaaldeNotificatie}).",
                 messageUuid, wasGefaaldeNotificatie);
@@ -572,7 +613,7 @@ namespace WebQueries.MOBB
                 .ToList();
 
             Dictionary<string, object> personalization = GetLetterPersonalization(
-                adressering.Value, messageData, wasGefaaldeNotificatie, geenBerichtenbox);
+                adressering.Value, messageData, wasGefaaldeNotificatie || askForEmailAddress, geenBerichtenbox);
 
             NotifySendResponse sendResponse = await notifyClient.SendLetterAsync(
                 _configuration.Notify.TemplateId.MessageBoxLetter().ToString(),
@@ -693,6 +734,75 @@ namespace WebQueries.MOBB
         }
 
         /// <summary>
+        /// The letter after an e-mail that "Notify NL" did not accept, and the failed klantcontact of that e-mail (#283).
+        /// </summary>
+        /// <remarks>
+        ///   The citizen wanted the e-mail and the gemeente wanted to send it, so the e-mail that did not go out is
+        ///   registered, with the reason. Registered after the letter, so "verdereActieOndernomen" says whether the
+        ///   letter took over; and only once the outcome is final: on the CloudEvent path a letter that fails is
+        ///   delivered again by Open Notificaties, and the registration waits for that. Registered once, under
+        ///   <see cref="MessageBoxNotifyReference.NotSentNotificationId"/>.
+        ///   <para>
+        ///     On the CloudEvent path a failed registration fails the whole, so Open Notificaties delivers it again; the
+        ///     letter is then found as sent before. On the delivery-receipt path nothing delivers it again, so it is
+        ///     logged and the letter's outcome returned.
+        ///   </para>
+        /// </remarks>
+        /// <param name="askForEmailAddress">Whether the letter asks the citizen to correct their e-mail address.</param>
+        /// <param name="reason">Why the e-mail was not sent, for the klantcontact: one of <see cref="UxMessages.Reasons"/>.</param>
+        /// <param name="description">Why the e-mail was not sent, for the logs, the trace and the response.</param>
+        private async Task<HttpRequestResponse> SendLetterAndRegisterFailedEmailAsync(
+            JsonElement cloudEvent, Guid messageUuid, Guid partyId, string recipientBsn, VtbMessage messageData,
+            IQueryContext queryContext, bool isRedelivered, bool geenBerichtenbox, bool askForEmailAddress, string reason,
+            string description)
+        {
+            string body = $"{UxMessages.Email.FailureBody}\n\nReden: {reason}";
+            description = $"digitale-post (email) not sent: {description}";
+
+            HttpRequestResponse letter;
+            try
+            {
+                letter = await SendLetterFallbackAsync(
+                    cloudEvent, messageUuid, partyId, recipientBsn, messageData, queryContext, wasGefaaldeNotificatie: false,
+                    isRedelivered, geenBerichtenbox, askForEmailAddress);
+            }
+            catch (Exception) when (!isRedelivered)
+            {
+                // The letter did not go out either, and nothing delivers this again: the e-mail's klantcontact for
+                // manual follow-up, and the letter's own failure goes on as before
+                await RegisterFailedKlantcontactAsync(
+                    messageUuid, partyId, messageData, NotifyMethods.Email, wasGefaaldeNotificatie: false, body, description);
+                throw;
+            }
+
+            if (letter.IsFailure && isRedelivered)
+            {
+                // Delivered again by Open Notificaties: registered then, once the letter's outcome is known
+                return letter;
+            }
+
+            // A letter that is not sent but registered as such (e.g. an attachment that cannot be used) succeeds too
+            bool letterWentOut = letter.IsSent || (letter.IsSuccess && letter.JsonResponse.StartsWith(AlreadySentPrefix));
+
+            HttpRequestResponse registration = await RegisterFailedKlantcontactAsync(
+                messageUuid, partyId, messageData, NotifyMethods.Email, wasGefaaldeNotificatie: false, body, description,
+                furtherActionTaken: letterWentOut);
+
+            if (registration.IsSuccess)
+            {
+                return letter;
+            }
+
+            if (isRedelivered)
+            {
+                return registration;
+            }
+
+            _logger.LogError("Message {MessageId}: {Registration}", messageUuid, registration.JsonResponse);
+            return letter;
+        }
+
+        /// <summary>
         /// Registers a failed klantcontact for a Bericht that is not placed in the Berichtenbox or sent as a letter,
         /// because one of its attachments cannot be used and trying again will not change that (#271).
         /// </summary>
@@ -730,8 +840,8 @@ namespace WebQueries.MOBB
         }
 
         /// <summary>
-        /// Registers a failed klantcontact with "verdereActieOndernomen" false, for a Bericht that is not sent through
-        /// <paramref name="channel"/> for a reason that trying again will not change.
+        /// Registers a failed klantcontact for a Bericht that is not sent through <paramref name="channel"/> for a
+        /// reason that trying again will not change.
         /// </summary>
         /// <remarks>
         ///   Success once registered, so Open Notificaties does not deliver the CloudEvent again for nothing. A failed
@@ -740,20 +850,39 @@ namespace WebQueries.MOBB
         /// <param name="messageUuid">The UUID of the VTB message (Bericht).</param>
         /// <param name="partyId">The resolved OpenKlant party GUID.</param>
         /// <param name="messageData">The Bericht itself.</param>
-        /// <param name="channel">The channel that is not sent: <see cref="NotifyMethods.Mobb"/> or <see cref="NotifyMethods.Letter"/>.</param>
+        /// <param name="channel">
+        ///   The channel that is not sent: <see cref="NotifyMethods.Mobb"/>, <see cref="NotifyMethods.Email"/> or
+        ///   <see cref="NotifyMethods.Letter"/>.
+        /// </param>
         /// <param name="wasGefaaldeNotificatie">Whether a failed e-mail came before the letter that is not sent.</param>
         /// <param name="body">Why it was not sent, in Dutch: the body of the klantcontact.</param>
         /// <param name="description">Why it was not sent, for the logs, the trace and the response.</param>
+        /// <param name="furtherActionTaken">
+        ///   "verdereActieOndernomen": <see langword="true"/> when a next channel took over, e.g. the letter after an
+        ///   e-mail that could not be sent; otherwise <see langword="false"/>, for manual follow-up.
+        /// </param>
         private async Task<HttpRequestResponse> RegisterFailedKlantcontactAsync(
             Guid messageUuid, Guid partyId, VtbMessage messageData, NotifyMethods channel, bool wasGefaaldeNotificatie,
-            string body, string description)
+            string body, string description, bool furtherActionTaken = false)
         {
             bool mobb = channel == NotifyMethods.Mobb;
 
-            _logger.LogError(
-                "Message {MessageId}: {Description}; registering a failed klantcontact for manual follow-up.",
-                messageUuid, description);
-            TraceContext.Emit(mobb ? "berichtenbox" : "notify-post", "abort", description);
+            if (furtherActionTaken)
+            {
+                _logger.LogWarning("Message {MessageId}: {Description}; registering a failed klantcontact.", messageUuid, description);
+            }
+            else
+            {
+                _logger.LogError(
+                    "Message {MessageId}: {Description}; registering a failed klantcontact for manual follow-up.",
+                    messageUuid, description);
+            }
+
+            // The e-mail step is traced by its caller already, as it goes on to the letter
+            if (channel != NotifyMethods.Email)
+            {
+                TraceContext.Emit(channel == NotifyMethods.Mobb ? "berichtenbox" : "notify-post", "abort", description);
+            }
 
             var reference = new MessageBoxNotifyReference
             {
@@ -775,15 +904,21 @@ namespace WebQueries.MOBB
                 reference,
                 channel,
                 string.Empty,
-                mobb ? UxMessages.Mobb.FailureSubject : UxMessages.Letter.FailureSubject,
+                channel switch
+                {
+                    NotifyMethods.Mobb => UxMessages.Mobb.FailureSubject,
+                    NotifyMethods.Email => UxMessages.Email.FailureSubject,
+                    _ => UxMessages.Letter.FailureSubject
+                },
                 body,
                 "false",       // indicatieContactGelukt
                 string.Empty,  // plaatsgevondenOp: now
-                "false");      // verdereActieOndernomen: for manual follow-up
+                furtherActionTaken ? "true" : "false");
 
             return registration.IsSuccess
-                ? HttpRequestResponse.Success(
-                    $"{description}; failed klantcontact registered for manual follow-up.")
+                ? HttpRequestResponse.Success(furtherActionTaken
+                    ? $"{description}; failed klantcontact registered."
+                    : $"{description}; failed klantcontact registered for manual follow-up.")
                 : HttpRequestResponse.Failure(
                     $"{description}, and the failed klantcontact could not be registered: {registration.JsonResponse}");
         }
@@ -814,11 +949,13 @@ namespace WebQueries.MOBB
         /// - so the Dutch upsell/reminder copy belongs in the template, not here. <c>wasMOBB</c> is only
         /// <see langword="true"/> when Logius refused the Berichtenbox because the citizen has none or no
         /// subscription, so the letter only then tells them to turn it on (#282); see
-        /// <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
+        /// <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>. <c>wasNotificatie</c> is
+        /// <see langword="true"/> when the e-mail failed, or when there was no e-mail address or an invalid one, so
+        /// the letter asks the citizen to check or add their e-mail address (#283).
         /// </para>
         /// </remarks>
         private static Dictionary<string, object> GetLetterPersonalization(
-            Adressering adressering, VtbMessage messageData, bool wasGefaaldeNotificatie, bool geenBerichtenbox)
+            Adressering adressering, VtbMessage messageData, bool wasNotificatie, bool geenBerichtenbox)
         {
             var personalization = new Dictionary<string, object>();
             int lineIndex = 1;
@@ -840,7 +977,7 @@ namespace WebQueries.MOBB
 
             personalization["bericht"] = messageData.MessageText;
             personalization["wasMOBB"] = geenBerichtenbox;
-            personalization["wasNotificatie"] = wasGefaaldeNotificatie;
+            personalization["wasNotificatie"] = wasNotificatie;
 
             return personalization;
         }
@@ -1097,7 +1234,7 @@ namespace WebQueries.MOBB
             TraceContext.Emit(channelStage, "ok", $"already sent as notification {lookup.NotificationId} ({lookup.Status}); not sent again");
 
             return HttpRequestResponse.Success(
-                $"Already sent: notification {lookup.NotificationId} ({lookup.Status}); not sending it again.");
+                $"{AlreadySentPrefix} notification {lookup.NotificationId} ({lookup.Status}); not sending it again.");
         }
 
         /// <summary>

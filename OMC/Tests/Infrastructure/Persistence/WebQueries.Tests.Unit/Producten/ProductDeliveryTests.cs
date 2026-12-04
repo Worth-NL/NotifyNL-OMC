@@ -333,6 +333,35 @@ namespace WebQueries.Tests.Unit.Producten
         }
 
         [Test]
+        public async Task ProcessProductAsync_InvalidEmailAddress_ReasonSaysSoAsync()
+        {
+            // Arrange
+            SetupProductWithOwners("jane@example");
+            SetupContactMomentSucceeds();
+
+            this._mockedNotifyClient
+                .Setup(mock => mock.SendEmailAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()))
+                .ReturnsAsync(NotifySendResponse.Failure(
+                    "Status code: 400. Error: {\"status_code\":400,\"errors\":[{\"error\":\"ValidationError\",\"message\":\"email_address Not a valid email address\"}]}"));
+
+            // Act
+            HttpRequestResponse response = await this._scenario.ProcessProductAsync(GetProductNotification());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.IsSuccess, Is.True);
+
+                this._mockedTelemetry.Verify(mock => mock.ReportProductCompletionAsync(
+                    It.IsAny<ProductNotifyReference>(), NotifyMethods.Email,
+                    It.Is<string[]>(messages =>
+                        messages[1].Contains($"Reden: {UxMessages.Reasons.InvalidEmailAddress}") &&
+                        !messages[1].Contains("ValidationError"))), Times.Once);
+            });
+        }
+
+        [Test]
         public async Task ProcessProductAsync_SendThrows_StillNotifiesTheRemainingOwnersAsync()
         {
             // NOTE: One owner is not allowed to take the others down with it. The whole reason parties are

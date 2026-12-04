@@ -1137,14 +1137,29 @@ namespace WebQueries.Tests.Unit.MOBB
             this._mockedNotifyClient
                 .Setup(mock => mock.SendEmailAsync(TestEmailAddress, It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>()))
                 .ReturnsAsync(NotifySendResponse.Failure("503 Service Unavailable"));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
 
             var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true };
 
             // Act
             HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
 
-            // Assert: BRP is unavailable in this setup, so the letter fails there - but it was tried
-            Assert.That(result.JsonResponse, Does.Contain("BRP"));
+            // Assert: BRP is unavailable in this setup, so the letter fails there - but it was tried. The e-mail that
+            //         did not go out is registered for follow-up, as the letter did not take over either (#283).
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.JsonResponse, Does.Contain("BRP"));
+                mockedTelemetry.Verify(mock => mock.ReportMessageBoxCompletionAsync(
+                    It.Is<MessageBoxNotifyReference>(registered =>
+                        registered.MessageId == s_messageUuid &&
+                        registered.NotifyNotificationId == MessageBoxNotifyReference.NotSentNotificationId),
+                    NotifyMethods.Email,
+                    It.IsAny<string>(),
+                    It.Is<string[]>(messages =>
+                        messages[1] == $"{UxMessages.Email.FailureBody}\n\nReden: {UxMessages.Reasons.NotSent}" &&
+                        messages[4] == "false")),  // verdereActieOndernomen: no letter either
+                    Times.Once);
+            });
         }
 
         [Test]

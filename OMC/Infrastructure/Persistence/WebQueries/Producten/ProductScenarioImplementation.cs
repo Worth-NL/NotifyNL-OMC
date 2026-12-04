@@ -285,7 +285,10 @@ namespace WebQueries.Producten
 
             if (response.IsFailure)
             {
-                await RegisterFailureAsync(reference, UxMessages.Reasons.NotSent, response.Error);
+                await RegisterFailureAsync(
+                    reference,
+                    response.IsInvalidEmailAddress ? UxMessages.Reasons.InvalidEmailAddress : UxMessages.Reasons.NotSent,
+                    response.Error);
 
                 return Delivery.Failed;
             }

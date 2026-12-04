@@ -266,6 +266,11 @@ namespace Common.Constants
             public const string NoEmailAddress = "er is geen e-mailadres bekend om deze notificatie naar te versturen";
 
             /// <summary>
+            /// The e-mail address was refused as invalid before anything was sent (#283).
+            /// </summary>
+            public const string InvalidEmailAddress = "het e-mailadres is ongeldig";
+
+            /// <summary>
             /// Whether the notification was sent before could not be checked, so it was not sent (#247).
             /// </summary>
             public const string AlreadySentUnknown = "er kon niet worden nagegaan of deze notificatie al verstuurd was";
