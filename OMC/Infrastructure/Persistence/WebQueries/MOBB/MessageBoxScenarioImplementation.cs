@@ -748,6 +748,19 @@ namespace WebQueries.MOBB
         ///     logged and the letter's outcome returned.
         ///   </para>
         /// </remarks>
+        /// <param name="cloudEvent">The CloudEvent; only its metadata goes into the reference, never its "data".</param>
+        /// <param name="messageUuid">The UUID of the VTB message (Bericht).</param>
+        /// <param name="partyId">The resolved OpenKlant party GUID.</param>
+        /// <param name="recipientBsn">The recipient's BSN, for the BRP address of the letter.</param>
+        /// <param name="messageData">The Bericht itself.</param>
+        /// <param name="queryContext">The query context, for the Bericht's attachments.</param>
+        /// <param name="isRedelivered">
+        ///   Whether a failure returned from here makes the trigger come again; see <see cref="SendDigitalePostFallbackAsync"/>.
+        /// </param>
+        /// <param name="geenBerichtenbox">
+        ///   Whether Logius refused the Berichtenbox because the citizen has none or no subscription; see
+        ///   <see cref="MessageBoxNotifyReference.GeenBerichtenbox"/>.
+        /// </param>
         /// <param name="askForEmailAddress">Whether the letter asks the citizen to correct their e-mail address.</param>
         /// <param name="reason">Why the e-mail was not sent, for the klantcontact: one of <see cref="UxMessages.Reasons"/>.</param>
         /// <param name="description">Why the e-mail was not sent, for the logs, the trace and the response.</param>
