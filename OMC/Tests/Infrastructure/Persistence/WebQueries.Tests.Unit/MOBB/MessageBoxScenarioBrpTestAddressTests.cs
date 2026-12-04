@@ -487,6 +487,120 @@ namespace WebQueries.Tests.Unit.MOBB
             Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
             VerifyLetterSent(wasMobb: geenBerichtenbox, wasNotificatie: true);
         }
+        private void SetUpEmailLookups(NotifyLookupResponse beforeSending, NotifyLookupResponse afterAFailedSend)
+        {
+            this._mockedNotifyClient
+                .SetupSequence(mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Email))
+                .ReturnsAsync(beforeSending)
+                .ReturnsAsync(afterAFailedSend);
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_SendTimesOut_ButNotifyHasTheEmail_SendsNoLetter()
+        {
+            // NOTE: Notify NL stores the notification before it answers, so a send that timed out may still go out:
+            //       then the e-mail's own delivery receipt drives the rest, and the citizen does not get a letter too
+
+            // Arrange
+            SetUpEmail().ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            SetUpEmailLookups(NotifyLookupResponse.NotFound(), NotifyLookupResponse.Found(Guid.NewGuid().ToString(), "created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
+
+            // Assert: and no klantcontact (the strict service provider has no telemetry)
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                Assert.That(result.IsSent, Is.True);
+                this._mockedNotifyClient.Verify(mock => mock.SendLetterAsync(
+                    It.IsAny<string>(), It.IsAny<Dictionary<string, object>>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            });
+        }
+
+        [Test]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_SendFails_AndTheCheckFailsToo_StillTriesTheLetter()
+        {
+            // NOTE: Notify NL is down then, and the letter most likely fails with it; when it does not, it goes out
+
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure("Status code: 503. Error: Service Unavailable"));
+            SetUpEmailLookups(NotifyLookupResponse.NotFound(), NotifyLookupResponse.Failure("503 Service Unavailable"));
+            Mock<ITelemetryService> mockedTelemetry = SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(BuildMobbReference(), NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSuccess, Is.True, result.JsonResponse);
+                VerifyLetterSent(wasMobb: false, wasNotificatie: false);
+                VerifyEmailRegisteredAsFailed(mockedTelemetry, UxMessages.Reasons.NotSent, furtherActionTaken: true);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_InvalidEmailAddress_DoesNotCheckNotifyAgain()
+        {
+            // NOTE: A refusal is certain, so only the check before sending
+
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Failure(InvalidEmailAddressError));
+            SetUpTelemetry(HttpRequestResponse.Success("klantcontact created"));
+
+            // Act
+            await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            this._mockedNotifyClient.Verify(
+                mock => mock.FindNotificationByReferenceAsync(It.IsAny<string>(), NotifyMethods.Email), Times.Once);
+        }
+
+        [TestCase(MessageBoxReasonCodes.NietActiefOfGeabonneerd, true)]
+        [TestCase("TechnischProbleem", false)]
+        [TestCase(null, false)]
+        public async Task HandleDeliveryFailureAsync_MobbFailed_Email_SaysWhetherTheCitizenHasNoBerichtenbox(string? reason, bool wasMobb)
+        {
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Success());
+            var reference = new MessageBoxNotifyReference { MessageId = s_messageUuid, PartyId = Guid.NewGuid(), Mobb = true, NotifyReason = reason };
+
+            // Act
+            HttpRequestResponse result = await this._scenario.HandleDeliveryFailureAsync(reference, NotifyMethods.Mobb);
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSent, Is.True, result.JsonResponse);
+                this._mockedNotifyClient.Verify(mock => mock.SendEmailAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.Is<Dictionary<string, object>>(personalization => (bool)personalization["wasMOBB"] == wasMobb),
+                    It.IsAny<string>()), Times.Once);
+            });
+        }
+
+        [Test]
+        public async Task ProcessCloudEventAsync_NotForTheBerichtenbox_EmailDoesNotAskToTurnOnTheBerichtenbox()
+        {
+            // Arrange
+            SetUpEmail().ReturnsAsync(NotifySendResponse.Success());
+
+            // Act
+            HttpRequestResponse result = await this._scenario.ProcessCloudEventAsync(BuildCloudEvent());
+
+            // Assert
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.IsSent, Is.True, result.JsonResponse);
+                this._mockedNotifyClient.Verify(mock => mock.SendEmailAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.Is<Dictionary<string, object>>(personalization => (bool)personalization["wasMOBB"] == false),
+                    It.IsAny<string>()), Times.Once);
+            });
+        }
         #endregion
 
         private Guid SetUpAttachmentThatCannotBeFetched(HttpStatusCode statusCode = HttpStatusCode.BadGateway)

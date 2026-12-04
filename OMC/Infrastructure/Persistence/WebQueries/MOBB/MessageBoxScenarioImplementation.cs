@@ -387,7 +387,11 @@ namespace WebQueries.MOBB
             {
                 ["klant.voornaam"] = partyData.Name,
                 ["klant.voorvoegselAchternaam"] = partyData.SurnamePrefix,
-                ["klant.achternaam"] = partyData.Surname
+                ["klant.achternaam"] = partyData.Surname,
+
+                // Like the letter: the template may tell the citizen to turn on the Berichtenbox; a template that does
+                // not use it is fine, as Notify NL ignores personalisation it does not need
+                ["wasMOBB"] = geenBerichtenbox
             };
 
             string reference = await BuildReferenceAsync(cloudEvent, messageUuid, partyId, messageData.MessageTypeUri, mobb: false, geenBerichtenbox: geenBerichtenbox);
@@ -438,6 +442,20 @@ namespace WebQueries.MOBB
                     "Message {MessageId}: digitale-post (email) send not accepted by Notify NL ({Error}); returning a failure so Open Notificaties delivers the CloudEvent again.",
                     messageUuid, sendResponse.Error);
                 return HttpRequestResponse.Failure($"Digitale post (email) send not accepted by Notify NL: {sendResponse.Error}");
+            }
+
+            if (sendResponse.IsFailure &&
+                await notifyClient.FindNotificationByReferenceAsync(reference, NotifyMethods.Email) is { IsSuccess: true, Exists: true } recheck)
+            {
+                // Delivery-receipt path: a timeout or a 5xx does not mean Notify NL did not take the e-mail, and it may
+                // have sent it anyway. Then its own delivery receipt drives the rest, and no letter goes out as well.
+                // When this check fails too, Notify NL is down and the letter below most likely fails with it (#283).
+                _logger.LogInformation(
+                    "Message {MessageId}: digitale-post (email) send failed ({Error}), but Notify NL has it as notification {NotificationId}; awaiting its delivery receipt.",
+                    messageUuid, sendResponse.Error, recheck.NotificationId);
+                TraceContext.Emit("notify-email", "ok", $"send failed, but Notify NL has it as notification {recheck.NotificationId}");
+
+                return HttpRequestResponse.Sent("Digitale post (email) notification sent.");
             }
 
             if (sendResponse.IsFailure)
