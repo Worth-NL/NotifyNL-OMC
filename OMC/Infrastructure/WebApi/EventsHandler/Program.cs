@@ -234,6 +234,34 @@ namespace EventsHandler
         }
 
         /// <summary>
+        /// Normalises <c>OMC_CONTEXT_PATH</c> once at startup, so a request outside it is only ever redirected to a path
+        /// on this host (#286).
+        /// </summary>
+        /// <returns>
+        ///   The path base without a slash at the end; empty when it is empty or only slashes, so there is no path base.
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        ///   It does not start with a single "/", or it holds "//" or a backslash: het OMC does not start like that.
+        /// </exception>
+        internal static string NormalizePathBase(string? configured)
+        {
+            string pathBase = configured?.Trim().TrimEnd('/') ?? string.Empty;
+
+            if (pathBase.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (!pathBase.StartsWith('/') || pathBase.Contains("//") || pathBase.Contains('\\'))
+            {
+                throw new InvalidOperationException(
+                    $"OMC_CONTEXT_PATH must be empty or a path that starts with a single \"/\", such as \"/omc\"; got \"{configured}\".");
+            }
+
+            return pathBase;
+        }
+
+        /// <summary>
         /// Masks personal numbers (see <see cref="PersonalDataScrubber"/>) in a Sentry event's message and exceptions.
         /// </summary>
         internal static SentryEvent ScrubPersonalData(SentryEvent sentryEvent)
@@ -505,7 +533,7 @@ namespace EventsHandler
             WebApplication app = builder.Build();
 
             OmcConfiguration configuration = app.Services.GetRequiredService<OmcConfiguration>();
-            string pathBase = configuration.OMC.Context.Path();
+            string pathBase = NormalizePathBase(configuration.OMC.Context.Path());
 
             configuration.OMC.Actor.Id();
 
@@ -518,19 +546,7 @@ namespace EventsHandler
                         return next();
                     }
 
-                    // CodeQL cs/web/unvalidated-url-redirection: reject a request path starting
-                    // with "//" before it reaches Redirect() — some clients/proxies pass that
-                    // through as a literal PathString, and left unchecked it would make the
-                    // built target protocol-relative (browsers treat "//host/..." as a redirect
-                    // to a different host, same as "https://host/..."). pathBase is trusted
-                    // configuration and always prepended first, so this is otherwise always a
-                    // same-origin relative path — this closes the one way that stops being true.
-                    if (context.Request.Path.Value?.StartsWith("//") == true)
-                    {
-                        context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                        return Task.CompletedTask;
-                    }
-
+                    // Always a path on this host: the normalised pathBase ("/x...") comes first (#286)
                     string newPath = pathBase + context.Request.Path + context.Request.QueryString;
                     context.Response.Redirect(newPath);
                     return Task.CompletedTask;

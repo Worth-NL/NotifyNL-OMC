@@ -81,7 +81,7 @@ Constanten die worden ingevuld in de `onderwerpobject`/`bijlage`-koppeling van e
 
 | Variabele | Vereist | Beschrijving |
 |---|---|---|
-| `OMC_CONTEXT_PATH` | Nee | ASP.NET `PathBase` waaronder de applicatie wordt gehost; leeg = geen path-base |
+| `OMC_CONTEXT_PATH` | Nee | ASP.NET `PathBase` waaronder de applicatie wordt gehost, zoals `/omc`; leeg (of alleen `/`) = geen path-base. Een `/` aan het eind valt weg. Begint de waarde niet met één `/`, of bevat hij `//` of een backslash, dan start het OMC niet |
 
 ---
 
